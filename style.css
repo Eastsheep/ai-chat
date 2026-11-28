@@ -62,7 +62,13 @@ svg { width: 20px; height: 20px; flex-shrink: 0; }
 .conv .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .conv .del { opacity: 0; color: var(--muted); border-radius: 6px; padding: 2px; display: grid; place-items: center; }
 .conv .del svg { width: 16px; height: 16px; }
-.conv:hover .del, .conv.active .del { opacity: 1; }
+.conv .ren { opacity: 0; color: var(--muted); border-radius: 6px; padding: 2px; display: grid; place-items: center; }
+.conv .ren svg { width: 16px; height: 16px; }
+.conv .ren:hover { color: var(--accent); }
+.conv:hover .del, .conv.active .del, .conv:hover .ren, .conv.active .ren { opacity: 1; }
+.conv.renaming .ren, .conv.renaming .del { display: none; }
+.ren-input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 4px 8px; margin: -4px 0; border: 0; border-radius: 8px; background: var(--sunk); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--accent); outline: 0; }
+@media (pointer: coarse) { .conv { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } .ren-input { -webkit-user-select: text; user-select: text; } }
 .conv .del:hover { color: var(--danger); }
 .side-empty { color: var(--muted); font-size: 13.5px; padding: 12px 10px; }
 .side-foot { padding: 8px 8px calc(10px + var(--safe-b)); border-top: 1px solid var(--line); }
