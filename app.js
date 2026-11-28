@@ -736,12 +736,18 @@ function paintAssistant(el, m, streaming) {
     h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><button class="gen-save" data-act="save" data-i="${i}">${canShareFiles() ? '儲存／分享' : '下載'}</button></div>`;
     if (i === m.images.length - 1 && isIOS()) h += '<p class="gen-hint">也可以長按圖片，選「加入照片」。</p>';
   });
-  if (m.queries?.length) h += `<div class="queries"><svg><use href="#i-search"/></svg>搜尋了「${esc(m.queries.join('」「'))}」</div>`;
-  if (m.sources?.length) {
-    h += '<div class="sources">' + m.sources.map((s, i) => {
-      let host = s.title; try { host = s.title && s.title !== s.url ? s.title : new URL(s.url).hostname.replace(/^www\./, ''); } catch {}
-      return `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.url)}"><b>${i + 1}</b><span>${esc(host)}</span></a>`;
-    }).join('') + '</div>';
+  // 參考來源預設折疊，點開才顯示（開關狀態記在訊息上，重新繪製時保留）
+  if (m.queries?.length || m.sources?.length) {
+    const n = m.sources?.length || 0;
+    h += `<details class="reason refs"${m.refsOpen ? ' open' : ''}><summary><svg><use href="#i-globe"/></svg>${n ? `參考來源 ${n} 則` : '搜尋內容'}</summary>`;
+    if (m.queries?.length) h += `<div class="queries"><svg><use href="#i-search"/></svg>搜尋了「${esc(m.queries.join('」「'))}」</div>`;
+    if (n) {
+      h += '<div class="sources">' + m.sources.map((s, i) => {
+        let host = s.title; try { host = s.title && s.title !== s.url ? s.title : new URL(s.url).hostname.replace(/^www\./, ''); } catch {}
+        return `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.url)}"><b>${i + 1}</b><span>${esc(host)}</span></a>`;
+      }).join('') + '</div>';
+    }
+    h += '</details>';
   }
   if (m.stopped) h += '<div class="queries">已停止產生</div>';
   if (m.error) h += `<div class="err">${esc(m.error)}${m.suggest && !streaming ? `<div class="err-act"><button class="primary-btn sm" data-act="switch" data-model="${esc(m.suggest)}">改用 ${esc(prettyName(m.provider, m.suggest))} 再試一次</button></div>` : ''}</div>`;
@@ -1026,6 +1032,10 @@ function bind() {
     toast(caps(p, currentModel()).imageOut ? `已切換到 ${prettyName(p, currentModel())}，描述你想要的畫面` : `已切回 ${prettyName(p, currentModel())}`);
   };
 
+  $('#messages').addEventListener('toggle', (e) => {
+    const d = e.target; if (!d.classList || !d.classList.contains('refs') || !current) return;
+    const m = current.messages.find((x) => x.id === d.closest('.msg')?.dataset.id); if (m) m.refsOpen = d.open;
+  }, true);
   $('#messages').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#messages').scrollTop > 4), { passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || controller || !current) return;

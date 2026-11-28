@@ -132,6 +132,8 @@ svg { width: 20px; height: 20px; flex-shrink: 0; }
 .reason summary svg { width: 15px; height: 15px; }
 .reason > div { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 12px; margin-top: 8px; }
 
+.refs { margin: 12px 0 2px; }
+.refs > .queries, .refs > .sources { margin-top: 10px; border-left: 0; padding: 0; white-space: normal; }
 .sources { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .src { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; font-size: 13px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink-2); text-decoration: none; }
 .src:hover { box-shadow: 0 0 0 1px var(--accent); }
