@@ -75,6 +75,8 @@ svg { width: 20px; height: 20px; flex-shrink: 0; }
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 /* 標題列用實心底色、不疊在內容上：iOS 主畫面全螢幕時半透明模糊會讓標題看起來被遮住 */
 #topbar { display: flex; align-items: center; gap: 4px; padding: calc(var(--safe-t) + 12px) 10px 8px; background: var(--bg); border-bottom: 1px solid transparent; position: relative; z-index: 3; flex-shrink: 0; transition: border-color .15s; }
+/* iOS 26 主畫面 App 會在狀態列下方加一段漸層模糊，蓋到頂部文字；從主畫面開啟時多往下留空間 */
+@media (display-mode: standalone) and (pointer: coarse) { #topbar { padding-top: calc(var(--safe-t) + 30px); } }
 #topbar.scrolled { border-bottom-color: var(--line); }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; border-radius: 12px; cursor: pointer; color: var(--ink-2); }
 .icon-btn:hover { background: var(--sunk); }
