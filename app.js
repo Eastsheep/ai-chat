@@ -575,13 +575,20 @@ async function runAssistant(p, model) {
   });
 
   const history = current.messages.slice(0, -1);
+  let wentHidden = document.hidden;
+  const onVis = () => { if (document.hidden) wentHidden = true; };
+  document.addEventListener('visibilitychange', onVis);
   try {
     if (p === 'gemini') await callGemini(model, history, c, out, controller.signal);
     else await callOpenAICompat(p, model, history, c, out, controller.signal);
     if (!msg.text && !msg.images.length && !msg.reasoning) msg.text = '（模型沒有回傳內容）';
   } catch (e) {
     if (e.name === 'AbortError') msg.stopped = true;
-    else {
+    else if (e instanceof TypeError && wentHidden) {
+      // iPhone 切到背景會切斷連線：記下來，回到畫面時自動重新產生
+      msg.error = '切到其他 App 時連線被系統中斷，回到這個畫面會自動重新產生。';
+      msg.interrupted = true;
+    } else {
       msg.error = friendlyError(e, p);
       const gone = detectUnavailable(String(e.message || ''));
       if (gone) {
@@ -594,6 +601,7 @@ async function runAssistant(p, model) {
       }
     }
   } finally {
+    document.removeEventListener('visibilitychange', onVis);
     delete msg.addSource; delete msg.update;
     controller = null; setBusy(false);
     cancelAnimationFrame(raf); renderMessages(true);
@@ -895,6 +903,11 @@ function bind() {
   };
 
   $('#messages').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#messages').scrollTop > 4), { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || controller || !current) return;
+    const last = current.messages[current.messages.length - 1];
+    if (last?.role === 'assistant' && last.interrupted) { toast('連線剛才被中斷，正在重新產生'); regenerate(); }
+  });
   $('#send').onclick = send;
   $('#stop').onclick = () => controller && controller.abort();
   const input = $('#input');
