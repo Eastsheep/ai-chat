@@ -20,9 +20,12 @@ const PROVIDERS = {
     direct: 'https://generativelanguage.googleapis.com',
     proxy: '/proxy/gemini',
     auth: (k) => ({ 'x-goog-api-key': k }),
-    defaultModel: 'gemini-2.5-flash',
-    imageModel: 'gemini-2.5-flash-image',
-    fallbackModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.5-flash-image', 'imagen-4.0-generate-001'],
+    // 2026-11：2.5 系列只開放給以前用過的帳號，新帳號會回 404；預設改用 3.x
+    defaultModel: 'gemini-3.8-flash',
+    imageModel: 'gemini-3.1-flash-image',
+    // 依序挑第一個 API 清單裡有、且沒被標記不可用的模型當預設
+    preferred: [/^gemini-\d+(\.\d+)?-flash$/, /^gemini-flash-latest$/, /^gemini-\d+(\.\d+)?-flash(-preview)?$/, /^gemini-\d+(\.\d+)?-pro(-preview)?$/],
+    fallbackModels: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-image', 'gemini-3-pro-image'],
   },
   openrouter: {
     label: 'OpenRouter',
@@ -107,6 +110,35 @@ const settings = Object.assign({
 }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 
+// ───────────────────────── 不可用模型 ─────────────────────────
+// 供應商回「這個模型已不開放」時記下來，選單裡標示，預設模型也會避開
+const Unavail = {
+  all() { return store.get('unavailableModels', {}); },
+  has(p, id) { return !!this.all()[p + ':' + id]; },
+  add(p, id) { const a = this.all(); a[p + ':' + id] = Date.now(); store.set('unavailableModels', a); },
+};
+const isLegacy = (p, id) => p === 'gemini' && (/^gemini-(1\.|2\.)/.test(id) || id.startsWith('imagen'));
+function versionOf(id) { const m = id.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; }
+function byVersionDesc(a, b) { return versionOf(b) - versionOf(a) || a.localeCompare(b); }
+
+// 一次性搬移：舊版預設存的是 gemini-2.5-*，新帳號用不了
+if ((settings.schema || 1) < 2) {
+  for (const k of ['gemini']) if (settings.models[k] && isLegacy(k, settings.models[k])) delete settings.models[k];
+  try { if (isLegacy('gemini', store.get('lastChat_gemini', ''))) localStorage.removeItem('lastChat_gemini'); } catch {}
+  store.set('recentModels', store.get('recentModels', []).filter((r) => !isLegacy(r.p, r.id)));
+  try { localStorage.removeItem('models_gemini'); } catch {}
+  settings.schema = 2; store.set('settings', settings);
+}
+
+// 這家目前該用的預設模型：清單裡第一個符合偏好、且沒被擋的
+function bestDefault(p) {
+  const P = PROVIDERS[p], ids = store.get('models_' + p, null) || P.fallbackModels;
+  const ok = (id) => !Unavail.has(p, id) && !isLegacy(p, id) && !caps(p, id).imageOut;
+  if (ids.includes(P.defaultModel) && ok(P.defaultModel)) return P.defaultModel;
+  for (const re of P.preferred || []) { const hit = ids.find((id) => re.test(id) && ok(id)); if (hit) return hit; }
+  return ids.find(ok) || P.defaultModel;
+}
+
 let convs = [];           // 所有對話
 let current = null;       // 目前對話
 let pending = [];         // 待送出的附件
@@ -118,7 +150,7 @@ function caps(p, m) {
   const id = (m || '').toLowerCase();
   if (p === 'gemini') {
     const imagen = id.startsWith('imagen');
-    return { vision: !imagen, pdf: !imagen, search: !imagen, imageOut: imagen || id.includes('image'), imagen };
+    return { vision: !imagen, pdf: !imagen, search: !imagen, imageOut: imagen || id.includes('image') || id.includes('nano-banana'), imagen };
   }
   if (p === 'deepseek') return { vision: false, pdf: false, search: false, imageOut: false };
   const meta = modelMeta.openrouter[m];
@@ -138,7 +170,8 @@ async function fetchModels(p) {
       ids = (j.models || [])
         .filter((x) => (x.supportedGenerationMethods || []).some((g) => g === 'generateContent' || g === 'predict'))
         .map((x) => x.name.replace(/^models\//, ''))
-        .filter((x) => !/embedding|aqa|tts|native-audio|live|robotics|computer-use/.test(x));
+        .filter((x) => !/embedding|aqa|tts|native-audio|live|robotics|computer-use|transcribe|translate|lyria|deep-research|antigravity|omni|veo|gemma/.test(x))
+        .sort(byVersionDesc);
     } else if (p === 'openrouter') {
       const r = await fetch(apiBase(p) + '/v1/models', { headers: apiHeaders(p) });
       if (!r.ok) throw new Error(r.status);
@@ -374,7 +407,7 @@ async function callOpenAICompat(p, model, msgs, c, out, signal) {
 }
 
 // ───────────────────────── 模型選擇 ─────────────────────────
-function currentModel() { return settings.models[settings.provider] || PROVIDERS[settings.provider].defaultModel; }
+function currentModel() { return settings.models[settings.provider] || bestDefault(settings.provider); }
 
 function prettyName(p, id) {
   if (p === 'openrouter') {
@@ -428,13 +461,15 @@ async function renderModelList(force) {
   const item = (id) => `<button class="ml-item" data-id="${esc(id)}"><span class="nm"><span>${esc(prettyName(p, id))}</span><small>${esc(id)}</small></span><span class="cap">${capIcons(caps(p, id))}</span><span class="ck">${id === cur ? '<svg><use href="#i-check"/></svg>' : ''}</span></button>`;
 
   let h = '';
-  const rec = recentModels().filter((r) => r.p === p && match(r.id)).map((r) => r.id);
+  const rec = recentModels().filter((r) => r.p === p && match(r.id) && !Unavail.has(p, r.id)).map((r) => r.id);
   if (rec.length && !q) h += `<div class="ml-group">最近使用</div>` + rec.map(item).join('');
   const list = ids.filter(match);
-  const img = list.filter((id) => caps(p, id).imageOut);
-  const chat = list.filter((id) => !caps(p, id).imageOut);
+  const old = list.filter((id) => isLegacy(p, id) || Unavail.has(p, id));
+  const img = list.filter((id) => caps(p, id).imageOut && !old.includes(id));
+  const chat = list.filter((id) => !caps(p, id).imageOut && !old.includes(id));
   if (chat.length) h += `<div class="ml-group">聊天</div>` + chat.map(item).join('');
   if (img.length) h += `<div class="ml-group">生圖</div>` + img.map(item).join('');
+  if (old.length) h += `<div class="ml-group">舊版或已停用（新帳號多半無法使用）</div>` + old.map(item).join('');
   if (q && !ids.includes(q)) h += `<button class="ml-item custom" data-id="${esc($('#modelSearch').value.trim())}"><span class="nm"><span>使用「${esc($('#modelSearch').value.trim())}」</span><small>自訂模型 ID</small></span></button>`;
   if (!h) h = '<div class="ml-empty">找不到符合的模型</div>';
   box.innerHTML = pre + h;
@@ -536,7 +571,18 @@ async function runAssistant(p, model) {
     if (!msg.text && !msg.images.length && !msg.reasoning) msg.text = '（模型沒有回傳內容）';
   } catch (e) {
     if (e.name === 'AbortError') msg.stopped = true;
-    else msg.error = friendlyError(e, p);
+    else {
+      msg.error = friendlyError(e, p);
+      const gone = detectUnavailable(String(e.message || ''));
+      if (gone) {
+        Unavail.add(p, model);
+        msg.error = `${prettyName(p, model)} 已不開放給你的帳號使用（通常是新帳號不能用舊版模型）。\n\n原始訊息：${e.message}`;
+        const sug = gone.suggest && !Unavail.has(p, gone.suggest) ? gone.suggest : bestDefault(p);
+        if (sug && sug !== model) msg.suggest = sug;
+        if (settings.models[p] === model) { delete settings.models[p]; saveSettings(); }
+        renderHeader();
+      }
+    }
   } finally {
     delete msg.addSource; delete msg.update;
     controller = null; setBusy(false);
@@ -544,6 +590,14 @@ async function runAssistant(p, model) {
     current.updated = Date.now();
     await persist(current); renderConvList();
   }
+}
+
+// 「模型不再提供」類型的錯誤，順便抓出供應商建議的替代模型
+function detectUnavailable(m) {
+  if (!/no longer available|not found for API version|is not supported for generateContent|has been (deprecated|shut ?down|discontinued)|is not a valid model|model.*does not exist|HTTP 404/i.test(m)) return null;
+  if (/HTTP 404/.test(m) && !/model/i.test(m)) return null;
+  const s = m.match(/use (?:models\/)?([a-z0-9][\w.\-\/]*[a-z0-9])/i);
+  return { suggest: s ? s[1] : null };
 }
 
 function friendlyError(e, p) {
@@ -576,7 +630,8 @@ function paintAssistant(el, m, streaming) {
   m.images.forEach((im, i) => {
     const src = `data:${im.mime};base64,${im.data}`;
     const ext = (im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
-    h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><a href="${src}" download="ai-chat-${m.id}-${i + 1}.${ext}">下載</a></div>`;
+    h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><button class="gen-save" data-act="save" data-i="${i}">${canShareFiles() ? '儲存／分享' : '下載'}</button></div>`;
+    if (i === m.images.length - 1 && isIOS()) h += '<p class="gen-hint">也可以長按圖片，選「加入照片」。</p>';
   });
   if (m.queries?.length) h += `<div class="queries"><svg><use href="#i-search"/></svg>搜尋了「${esc(m.queries.join('」「'))}」</div>`;
   if (m.sources?.length) {
@@ -586,13 +641,34 @@ function paintAssistant(el, m, streaming) {
     }).join('') + '</div>';
   }
   if (m.stopped) h += '<div class="queries">已停止產生</div>';
-  if (m.error) h += `<div class="err">${esc(m.error)}</div>`;
+  if (m.error) h += `<div class="err">${esc(m.error)}${m.suggest && !streaming ? `<div class="err-act"><button class="primary-btn sm" data-act="switch" data-model="${esc(m.suggest)}">改用 ${esc(prettyName(m.provider, m.suggest))} 再試一次</button></div>` : ''}</div>`;
   if (!streaming) {
     const isLast = current && current.messages[current.messages.length - 1] === m;
     h += `<div class="actions">${m.text ? '<button data-act="copy" title="複製" aria-label="複製"><svg><use href="#i-copy"/></svg></button>' : ''}${isLast ? '<button data-act="retry" title="重新產生" aria-label="重新產生"><svg><use href="#i-retry"/></svg></button>' : ''}</div>`;
   }
   b.innerHTML = h;
   if (!streaming) addCopyButtons(b);
+}
+
+// ───────────────────────── 儲存圖片 ─────────────────────────
+// iOS 主畫面模式不支援 <a download>，改用系統分享面板（可選「儲存影像」）；其他平台用 blob 下載
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function canShareFiles() {
+  try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'x.png', { type: 'image/png' })] }); } catch { return false; }
+}
+async function saveImage(im, base) {
+  const ext = (im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  const blob = new Blob([b64ToBytes(im.data)], { type: im.mime });
+  const file = new File([blob], `${base}.${ext}`, { type: im.mime });
+  if (canShareFiles() && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (isIOS()) toast('如果沒有開始下載，請長按圖片選「加入照片」');
 }
 
 function addCopyButtons(root) {
@@ -730,17 +806,19 @@ function bind() {
   $('#imageMode').onclick = async () => {
     const p = settings.provider;
     if (caps(p, currentModel()).imageOut) {
-      settings.models[p] = store.get('lastChat_' + p, PROVIDERS[p].defaultModel);
+      const back = store.get('lastChat_' + p, null);
+      settings.models[p] = back && !Unavail.has(p, back) ? back : bestDefault(p);
     } else {
       store.set('lastChat_' + p, currentModel());
       const ids = await getModelIds(p);
-      const cands = ids.filter((id) => caps(p, id).imageOut && !caps(p, id).imagen);
+      const cands = ids.filter((id) => caps(p, id).imageOut && !caps(p, id).imagen && !isLegacy(p, id) && !Unavail.has(p, id));
       settings.models[p] = cands.find((id) => id === PROVIDERS[p].imageModel) || cands.find((id) => /flash/.test(id)) || cands[0] || PROVIDERS[p].imageModel;
     }
     saveSettings(); renderHeader();
     toast(caps(p, currentModel()).imageOut ? `已切換到 ${prettyName(p, currentModel())}，描述你想要的畫面` : `已切回 ${prettyName(p, currentModel())}`);
   };
 
+  $('#messages').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#messages').scrollTop > 4), { passive: true });
   $('#send').onclick = send;
   $('#stop').onclick = () => controller && controller.abort();
   const input = $('#input');
@@ -778,8 +856,10 @@ function bind() {
     const act = e.target.closest('[data-act]');
     if (act) {
       const id = act.closest('.msg').dataset.id, m = current.messages.find((x) => x.id === id);
+      if (act.dataset.act === 'save') { await saveImage(m.images[+act.dataset.i], `ai-chat-${m.id}-${+act.dataset.i + 1}`); return; }
       if (act.dataset.act === 'copy') { await navigator.clipboard.writeText(m.text); toast('已複製'); }
       if (act.dataset.act === 'retry') regenerate();
+      if (act.dataset.act === 'switch') { settings.provider = m.provider; settings.models[m.provider] = act.dataset.model; saveSettings(); pushRecent(m.provider, act.dataset.model); renderHeader(); regenerate(); }
     }
   };
 
