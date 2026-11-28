@@ -8,7 +8,7 @@
 - 📎 讀檔：圖片、PDF、純文字/程式碼/CSV、Word（.docx）、Excel（.xlsx）；可貼上或拖曳
 - 對話存在瀏覽器（IndexedDB），不需要任何後端資料庫
 - 不需要 npm install、沒有建置步驟
-- 📊 簡報模式：AI 擬好投影片內容，在瀏覽器直接產生可編輯的 .pptx（可加 AI 封面圖）
+- 📄 自動產生檔案：要報告、表格或簡報時，AI 會自己判斷做成可下載的 Word（.docx）、Excel（.xlsx）或 PowerPoint（.pptx），全部在瀏覽器產生、可編輯（簡報可加 AI 封面圖）
 - 可以加到手機主畫面，像 app 一樣全螢幕開啟（PWA）
 
 <p><img src="docs/screenshots/m-welcome-light.png" width="240" alt="手機首頁"> <img src="docs/screenshots/m-chat-dark.png" width="240" alt="手機對話（深色）"> <img src="docs/screenshots/m-models.png" width="240" alt="模型選單"></p>
@@ -80,7 +80,8 @@ iPhone 切到其他 App 或鎖螢幕時會切斷連線，回覆會斷在一半�
 |---|---|
 | `index.html` / `style.css` / `app.js` | 前端 |
 | `manifest.webmanifest` / `sw.js` / `icons/` | PWA 設定、離線殼層（不快取任何 API 請求）、app icon |
-| `slides.js` | 簡報模式：投影片 JSON 格式與 PPTX 版面（PptxGenJS） |
+| `files.js` | 自動產生檔案：提示詞、解析回覆中的檔案區塊、產生 .docx（docx）與 .xlsx（SheetJS） |
+| `slides.js` | 簡報的 PPTX 版面（PptxGenJS） |
 | `server.js` | 本機模式的靜態伺服器 + API proxy |
 | `worker/` | Cloudflare 中繼伺服器（Worker + Durable Object），部署教學在 `worker/README.md` |
-| `vendor/` | marked、DOMPurify、pdf.js、mammoth、SheetJS、PptxGenJS（授權見 `vendor/licenses/`） |
+| `vendor/` | marked、DOMPurify、pdf.js、mammoth、SheetJS、PptxGenJS、docx（授權見 `vendor/licenses/`） |

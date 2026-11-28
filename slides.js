@@ -1,45 +1,5 @@
-/* 簡報模式：請模型輸出 JSON 投影片規格，在瀏覽器用 PptxGenJS 組成可編輯的 .pptx */
+/* 簡報版面：把模型輸出的投影片 JSON（格式見 files.js 的 FILES_PROMPT）用 PptxGenJS 組成可編輯的 .pptx */
 'use strict';
-
-const SLIDES_PROMPT = `
-【簡報模式】使用者要一份投影片。請先用一兩句話說明簡報架構，接著輸出一個 \`\`\`slides 程式碼區塊，內容是符合下列格式的 JSON（不要加註解）：
-{
-  "title": "簡報標題",
-  "subtitle": "副標或報告情境",
-  "coverPrompt": "給生圖模型的英文封面圖描述，抽象、乾淨、無文字",
-  "slides": [
-    { "layout": "bullets", "title": "頁標題（結論式，12 字內）", "takeaway": "本頁一句話結論", "bullets": ["重點一", "重點二"], "notes": "講者備註" },
-    { "layout": "two-column", "title": "...", "left": { "heading": "...", "bullets": ["..."] }, "right": { "heading": "...", "bullets": ["..."] } },
-    { "layout": "table", "title": "...", "table": { "header": ["欄1", "欄2"], "rows": [["a", "b"]] }, "takeaway": "..." },
-    { "layout": "stats", "title": "...", "stats": [{ "value": "35%", "label": "說明" }] },
-    { "layout": "section", "title": "章節名稱" }
-  ]
-}
-規則：
-- 第一頁封面由系統自動產生，slides 從內容頁開始。
-- 每頁 bullets 3 到 5 點，每點 30 字內；頁標題寫成結論，不寫成主題。
-- 預設 6 到 10 頁，最後一頁是「結論與建議」或「需要決策的事項」。
-- 數據、價格、市占若不確定，標註「待確認」，不要編造。
-- 使用者要求修改時，輸出完整的新版 JSON。`;
-
-// 從回覆文字中抓出簡報 JSON；回傳 { deck, before, after } 或 null
-function extractDeck(text) {
-  if (!text || !text.includes('"slides"')) return null;
-  const m = text.match(/```(?:slides|json)?\s*\n?(\{[\s\S]*?"slides"[\s\S]*\})\s*```/);
-  if (!m) return null;
-  try {
-    const deck = JSON.parse(m[1]);
-    if (!Array.isArray(deck.slides)) return null;
-    return { deck, before: text.slice(0, m.index).trim(), after: text.slice(m.index + m[0].length).trim() };
-  } catch { return null; }
-}
-// 串流中：只顯示簡報 JSON 之前的文字
-function deckStreamingSplit(text) {
-  const i = text.search(/```(?:slides|json)?\s*\n?\{/);
-  if (i < 0 || !text.slice(i).includes('"slides"') && !/```slides/.test(text.slice(i, i + 12))) return null;
-  const n = (text.slice(i).match(/"title"\s*:/g) || []).length;
-  return { before: text.slice(0, i).trim(), count: Math.max(0, n - 1) };
-}
 
 // ───────────── 版面 ─────────────
 const T = {

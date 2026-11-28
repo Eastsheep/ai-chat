@@ -370,7 +370,7 @@ async function toOpenAIMessages(msgs, p, c) {
 function sysPrompt(c) {
   const parts = [];
   if (settings.systemPrompt) parts.push(settings.systemPrompt);
-  if (settings.slidesMode && !c.imageOut) parts.push(SLIDES_PROMPT);
+  if (settings.autoFiles !== false && !c.imageOut) parts.push(FILES_PROMPT);
   return parts.join('\n\n');
 }
 
@@ -566,9 +566,6 @@ function renderHeader() {
   const im = $('#imageMode');
   im.disabled = !PROVIDERS[p].imageModel;
   im.setAttribute('aria-pressed', String(c.imageOut));
-  const sm = $('#slidesMode');
-  sm.setAttribute('aria-pressed', String(!!settings.slidesMode));
-  sm.disabled = c.imageOut;
   im.title = PROVIDERS[p].imageModel ? (c.imageOut ? '切回聊天模型' : '切換到生圖模型') : 'DeepSeek 不支援生圖';
   renderNotice();
 }
@@ -724,16 +721,14 @@ function paintAssistant(el, m, streaming) {
   if (m.reasoning) h += `<details class="reason"${streaming && !m.text ? ' open' : ''}><summary><svg><use href="#i-brain"/></svg>${streaming && !m.text ? '思考中…' : '思考過程'}</summary><div>${esc(m.reasoning)}</div></details>`;
   if (streaming && !m.text && !m.reasoning && !m.images.length) h += '<div class="typing" aria-label="回覆中"><i></i><i></i><i></i></div>';
   if (m.text) {
-    const deckInfo = !streaming && extractDeck(m.text);
-    const split = streaming && deckStreamingSplit(m.text);
-    if (deckInfo) {
-      if (deckInfo.before) h += `<div class="md">${md(deckInfo.before)}</div>`;
-      h += deckCard(m, deckInfo.deck);
-      if (deckInfo.after) h += `<div class="md">${md(deckInfo.after)}</div>`;
-    } else if (split) {
-      if (split.before) h += `<div class="md">${md(split.before)}</div>`;
-      h += `<div class="deck deck-loading"><svg><use href="#i-slides"/></svg><span>正在撰寫投影片${split.count ? `，已完成 ${split.count} 頁` : ''}…</span></div>`;
-    } else h += `<div class="md">${md(m.text)}</div>`;
+    let fi = 0;
+    for (const sg of parseFiles(m.text, streaming)) {
+      if (sg.type === 'md') h += `<div class="md">${md(sg.text)}</div>`;
+      else if (sg.type === 'pending') {
+        const k = FILE_KINDS[sg.kind], unit = sg.kind === 'slides' ? '頁' : sg.kind === 'docx' ? '節' : '個工作表';
+        h += `<div class="deck deck-loading"><svg><use href="#${k.icon}"/></svg><span>正在撰寫${k.label}${sg.count ? `，已完成 ${sg.count} ${unit}` : ''}…</span></div>`;
+      } else h += fileCard(m, sg, fi++);
+    }
   }
   m.images.forEach((im, i) => {
     const src = `data:${im.mime};base64,${im.data}`;
@@ -758,20 +753,33 @@ function paintAssistant(el, m, streaming) {
   if (!streaming) addCopyButtons(b);
 }
 
-// ───────────────────────── 簡報卡片 ─────────────────────────
-function deckCard(m, deck) {
-  const n = deck.slides.length + 1;
-  const cover = m.cover ? `<img class="deck-cover" src="data:${m.cover.mime};base64,${m.cover.data}" alt="封面圖">` : '';
+// ───────────────────────── 檔案卡片 ─────────────────────────
+function fileCard(m, f, i) {
+  const k = FILE_KINDS[f.type];
+  let sub = '', preview = '', extra = '';
+  if (f.type === 'slides') {
+    sub = `共 ${f.data.slides.length + 1} 頁（含封面），可在 PowerPoint 或 Keynote 編輯`;
+    if (m.cover) preview += `<img class="deck-cover" src="data:${m.cover.mime};base64,${m.cover.data}" alt="封面圖">`;
+    preview += `<ol class="deck-list"><li>封面</li>${f.data.slides.map((s) => `<li>${esc(s.title || '')}</li>`).join('')}</ol>`;
+    extra = `<button class="text-btn" data-act="cover" data-f="${i}" ${m.coverBusy ? 'disabled' : ''}>${m.coverBusy ? '封面圖產生中…' : m.cover ? '重新產生封面圖' : '加上 AI 封面圖'}</button>`;
+  } else if (f.type === 'docx') {
+    const hs = (f.data.match(/^#{2,3} .+/gm) || []).map((x) => x.replace(/^#+\s*/, ''));
+    sub = `Word 文件 · 約 ${[...f.data.replace(/[#*|`>\-\s]/g, '')].length.toLocaleString()} 字，可在 Word 或 Pages 編輯`;
+    if (hs.length) preview = `<ol class="deck-list">${hs.slice(0, 30).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  } else {
+    const sheets = f.data.sheets || [], s0 = sheets[0] || {};
+    sub = `Excel 試算表 · ${sheets.length} 個工作表、${sheets.reduce((a, s) => a + (s.rows || []).length, 0)} 列資料`;
+    const cols = (s0.columns || []).slice(0, 6), rows = (s0.rows || []).slice(0, 5);
+    if (cols.length) preview = `<div class="file-prev"><table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${rows.map((r) => `<tr>${cols.map((_, ci) => `<td>${esc(typeof r[ci] === 'number' ? r[ci].toLocaleString() : r[ci] ?? '')}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    if (sheets.length > 1) preview += `<p class="file-more">另有：${sheets.slice(1).map((s) => esc(s.name || '')).join('、')}</p>`;
+  }
   return `<div class="deck">
-    <div class="deck-head"><span class="deck-ic"><svg><use href="#i-slides"/></svg></span><div><b>${esc(deck.title || '簡報')}</b><small>共 ${n} 頁（含封面），下載後可在 PowerPoint 或 Keynote 編輯</small></div></div>
-    ${cover}
-    <ol class="deck-list"><li>封面</li>${deck.slides.map((s) => `<li>${esc(s.title || '')}</li>`).join('')}</ol>
-    <div class="deck-actions">
-      <button class="primary-btn sm" data-act="pptx">下載 PPTX</button>
-      <button class="text-btn" data-act="cover" ${m.coverBusy ? 'disabled' : ''}>${m.coverBusy ? '封面圖產生中…' : m.cover ? '重新產生封面圖' : '加上 AI 封面圖'}</button>
-    </div>
+    <div class="deck-head"><span class="deck-ic ${f.type}"><svg><use href="#${k.icon}"/></svg></span><div><b>${esc(f.title)}</b><small>${sub}</small></div></div>
+    ${preview}
+    <div class="deck-actions"><button class="primary-btn sm" data-act="file" data-f="${i}">${k.btn}</button>${extra}</div>
   </div>`;
 }
+const filesOf = (m) => parseFiles(m.text, false).filter((s) => FILE_KINDS[s.type]);
 
 function pickImageModel(p) {
   const ids = store.get('models_' + p, []);
@@ -780,7 +788,7 @@ function pickImageModel(p) {
 }
 
 async function makeCover(m) {
-  const deck = extractDeck(m.text)?.deck; if (!deck) return;
+  const deck = filesOf(m).find((f) => f.type === 'slides')?.data; if (!deck) return;
   const p = [settings.provider, 'gemini', 'openrouter'].find((x) => PROVIDERS[x].imageModel && hasAccess(x));
   if (!p) { toast('需要 Gemini 或 OpenRouter 的 key 才能產生封面圖'); return; }
   const model = pickImageModel(p), c = caps(p, model);
@@ -797,13 +805,13 @@ async function makeCover(m) {
   finally { delete m.coverBusy; renderMessages(true); await persist(current); }
 }
 
-async function downloadDeck(m) {
-  const deck = extractDeck(m.text)?.deck; if (!deck) return;
+async function downloadFile(m, i) {
+  const f = filesOf(m)[i]; if (!f) return;
   try {
-    const blob = await deckToBlob(deck, m.cover);
-    const name = (deck.title || '簡報').replace(/[\\/:*?"<>|]/g, '').slice(0, 40) || '簡報';
-    await saveBlob(blob, `${name}.pptx`);
-  } catch (e) { toast('產生 PPTX 失敗：' + (e.message || e)); }
+    toast('正在產生檔案…');
+    const blob = await fileToBlob(f, m.cover);
+    await saveBlob(blob, `${safeName(f.title, FILE_KINDS[f.type].label)}.${FILE_KINDS[f.type].ext}`);
+  } catch (e) { toast(`產生 ${FILE_KINDS[f.type].ext.toUpperCase()} 失敗：` + (e.message || e)); }
 }
 
 // ───────────────────────── 儲存圖片 ─────────────────────────
@@ -849,7 +857,7 @@ function greeting() {
 const STARTERS = [
   { icon: 'i-globe', title: '查最新的 AI 伺服器 CCL 市場動態', sub: '開啟連網搜尋，附上來源', text: '整理最近一個月 AI 伺服器用 CCL（高速高頻材料）的市場動態，包含主要廠商、價格趨勢與產能消息，附上來源。', web: true },
   { icon: 'i-doc', title: '幫我讀一份 PDF 並整理重點', sub: '先按 ＋ 上傳檔案', text: '請幫我整理這份文件的重點，結論先行，最後列出需要決策的事項。', file: true },
-  { icon: 'i-slides', title: '做一份可編輯的簡報', sub: '開啟簡報模式，下載 PPTX', text: '做一份給董事長的簡報：AI 伺服器帶動高速 CCL 材料需求，對我們樹脂產品的商業機會與風險，約 8 頁，最後列出需要他決策的事項。', slides: true },
+  { icon: 'i-slides', title: '做一份可編輯的簡報', sub: 'AI 自動產出可下載的 PPTX', text: '做一份給董事長的簡報：AI 伺服器帶動高速 CCL 材料需求，對我們樹脂產品的商業機會與風險，約 8 頁，最後列出需要他決策的事項。' },
   { icon: 'i-spark', title: '把重點改寫成給技術長的英文 email', sub: '高層溝通、結論先行', text: '請把以下重點改寫成給技術長的英文 email，high level、結論先行、不超過 150 字：\n\n' },
 ];
 
@@ -931,6 +939,7 @@ function openSettings() {
   $('#relayUrl').value = store.get('relayUrl', '');
   $('#relayToken').value = relayToken();
   $('#rememberKeys').checked = store.get('rememberKeys', false);
+  $('#autoFiles').checked = settings.autoFiles !== false;
   $('#systemPrompt').value = settings.systemPrompt;
   $('#temperature').value = settings.temperature;
   $('#settings').showModal();
@@ -1001,7 +1010,6 @@ function bind() {
     const it = e.target.closest('.ml-item'); if (it) chooseModel(sheetProvider, it.dataset.id);
   };
 
-  $('#slidesMode').onclick = () => { settings.slidesMode = !settings.slidesMode; saveSettings(); renderHeader(); toast(settings.slidesMode ? '簡報模式已開啟：描述主題、對象和頁數，AI 會產出可下載的 PPTX' : '簡報模式已關閉'); };
   $('#webSearch').onclick = () => { settings.webSearch = $('#webSearch').getAttribute('aria-pressed') !== 'true'; saveSettings(); renderHeader(); };
   $('#imageMode').onclick = async () => {
     const p = settings.provider;
@@ -1052,7 +1060,6 @@ function bind() {
     if (st) {
       const s = STARTERS[+st.dataset.starter];
       if (s.web) { settings.webSearch = true; saveSettings(); }
-      if (s.slides) { settings.slidesMode = true; saveSettings(); }
       if (s.image && !caps(settings.provider, currentModel()).imageOut && PROVIDERS[settings.provider].imageModel) await $('#imageMode').onclick();
       renderHeader();
       input.value = s.text; autoGrow(); updateSendState(); input.focus();
@@ -1062,7 +1069,7 @@ function bind() {
     const act = e.target.closest('[data-act]');
     if (act) {
       const id = act.closest('.msg').dataset.id, m = current.messages.find((x) => x.id === id);
-      if (act.dataset.act === 'pptx') { await downloadDeck(m); return; }
+      if (act.dataset.act === 'file') { await downloadFile(m, +act.dataset.f); return; }
       if (act.dataset.act === 'cover') { await makeCover(m); return; }
       if (act.dataset.act === 'save') { await saveImage(m.images[+act.dataset.i], `ai-chat-${m.id}-${+act.dataset.i + 1}`); return; }
       if (act.dataset.act === 'copy') { await navigator.clipboard.writeText(m.text); toast('已複製'); }
@@ -1096,7 +1103,7 @@ function bind() {
     Keys.setAll(map, $('#rememberKeys').checked);
     store.set('relayUrl', $('#relayUrl').value.trim().replace(/\/+$/, ''));
     await detectRelay();
-    settings.systemPrompt = $('#systemPrompt').value; settings.temperature = $('#temperature').value; saveSettings();
+    settings.autoFiles = $('#autoFiles').checked; settings.systemPrompt = $('#systemPrompt').value; settings.temperature = $('#temperature').value; saveSettings();
     $('#settings').close();
     for (const p of Object.keys(PROVIDERS)) if (hasAccess(p)) await fetchModels(p);
     renderHeader(); if (!current?.messages.length) renderMessages();
