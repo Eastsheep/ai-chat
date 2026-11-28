@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <!-- CSP：只允許連到三家 API 與本機 proxy，降低 key 或對話內容被送到其他地方的風險 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://openrouter.ai https://api.deepseek.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://openrouter.ai https://api.deepseek.com https://*.workers.dev; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>AI Chat</title>
 <meta name="description" content="Gemini、OpenRouter、DeepSeek 多模型聊天，API key 留在你自己的裝置">
@@ -131,6 +131,13 @@
         <input type="checkbox" id="rememberKeys" class="switch">
       </label>
       <p class="hint warn">key 只存在這台裝置。放在 GitHub Pages 時，同一個 github.io 帳號底下的其他頁面也讀得到；建議到各家後台設定用量上限。</p>
+    </section>
+    <section class="group" id="relayBox">
+      <h3>中繼伺服器（iPhone 建議使用）</h3>
+      <p class="hint">由你自己的 Cloudflare Worker 代替手機呼叫 AI，切到其他 App 或鎖螢幕也會繼續產生，回來時自動接上。設定方式見 GitHub 上的 worker/README.md。</p>
+      <label class="field"><span>中繼網址</span><input type="url" id="relayUrl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://ai-chat-relay.你的帳號.workers.dev"></label>
+      <label class="field"><span>存取 token</span><input type="password" id="relayToken" autocomplete="off" placeholder="部署時自己設定的 ACCESS_TOKEN"></label>
+      <p id="relayInfo" class="hint" hidden></p>
     </section>
     <section class="group">
       <h3>回覆風格</h3>

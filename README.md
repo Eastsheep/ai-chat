@@ -46,8 +46,16 @@ node server.js
 
 - 預設 key 只存在 **這個分頁**（sessionStorage），關掉就清除。勾「記住 key」才會存 localStorage。
 - GitHub Pages 上同一個帳號的所有 repo 共用 `eastsheep.github.io` 這個網域，**其他 repo 的頁面在技術上讀得到同一份 localStorage**。如果你其他 Pages 專案會載入第三方程式碼，就不要勾「記住 key」。
-- 頁面設了 CSP，只允許連到三家 API，第三方程式庫都放在 `vendor/` 自己托管，不從 CDN 載入。
+- 頁面設了 CSP，只允許連到三家 API 與 `*.workers.dev`（中繼），第三方程式庫都放在 `vendor/` 自己托管，不從 CDN 載入。
 - DeepSeek 若出現 CORS 錯誤（瀏覽器不允許直接呼叫），改用本機模式。
+
+### C. Cloudflare 中繼模式（iPhone 建議）：切到背景也不會中斷
+
+iPhone 切到其他 App 或鎖螢幕時會切斷連線，回覆會斷在一半。部署一個免費的 Cloudflare Worker 當中繼：由 Worker 代替手機呼叫 AI、把回覆暫存起來，你切回來時自動接上；App 被系統關掉重開也能接續。key 改存在 Cloudflare Secrets，手機上只放一組自己設定的存取 token。
+
+一步一步的部署教學（可全程用瀏覽器完成）：[`worker/README.md`](worker/README.md)
+
+三種模式可以並存，優先順序是 本機模式 → 中繼模式 → 瀏覽器裡的 key。
 
 ## 各家功能對照
 
@@ -74,4 +82,5 @@ node server.js
 | `manifest.webmanifest` / `sw.js` / `icons/` | PWA 設定、離線殼層（不快取任何 API 請求）、app icon |
 | `slides.js` | 簡報模式：投影片 JSON 格式與 PPTX 版面（PptxGenJS） |
 | `server.js` | 本機模式的靜態伺服器 + API proxy |
+| `worker/` | Cloudflare 中繼伺服器（Worker + Durable Object），部署教學在 `worker/README.md` |
 | `vendor/` | marked、DOMPurify、pdf.js、mammoth、SheetJS、PptxGenJS（授權見 `vendor/licenses/`） |
