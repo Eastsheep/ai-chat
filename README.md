@@ -1,0 +1,64 @@
+# AI Chat
+
+一個放在 GitHub、key 留在自己電腦的多模型聊天前端。支援 **Google Gemini、OpenRouter、DeepSeek**。
+
+- 切換供應商與模型（模型清單會即時從各家 API 抓）
+- 🌐 連網搜尋：Gemini 用 Google Search grounding、OpenRouter 用 web plugin，回答下方附參考來源
+- 🎨 生圖：Gemini image 模型（Nano Banana）、Imagen、OpenRouter 上可輸出圖片的模型
+- 📎 讀檔：圖片、PDF、純文字/程式碼/CSV、Word（.docx）、Excel（.xlsx）；可貼上或拖曳
+- 對話存在瀏覽器（IndexedDB），不需要任何後端資料庫
+- 不需要 npm install、沒有建置步驟
+
+## 兩種使用方式
+
+### A. 本機模式（建議）：key 放 `.env`，瀏覽器碰不到
+
+需要 Node.js 18 以上。
+
+```bash
+git clone https://github.com/Eastsheep/ai-chat.git
+cd ai-chat
+cp .env.example .env      # 填入你的 key（.env 已被 .gitignore 排除）
+node server.js
+```
+
+打開 <http://localhost:8787>。左下角會顯示「本機模式」。
+
+`server.js` 只聽 `127.0.0.1`，並檢查 Host、Origin、Sec-Fetch-Site，避免其他網站透過你的瀏覽器偷用這個 proxy。
+
+### B. GitHub Pages 模式：key 存在瀏覽器
+
+1. Repo → Settings → Pages → Source 選 `Deploy from a branch`，Branch 選 `main` / `(root)`。
+2. 打開 `https://eastsheep.github.io/ai-chat/`，在「設定」填 key。
+
+注意事項：
+
+- 預設 key 只存在 **這個分頁**（sessionStorage），關掉就清除。勾「記住 key」才會存 localStorage。
+- GitHub Pages 上同一個帳號的所有 repo 共用 `eastsheep.github.io` 這個網域，**其他 repo 的頁面在技術上讀得到同一份 localStorage**。如果你其他 Pages 專案會載入第三方程式碼，就不要勾「記住 key」。
+- 頁面設了 CSP，只允許連到三家 API，第三方程式庫都放在 `vendor/` 自己托管，不從 CDN 載入。
+- DeepSeek 若出現 CORS 錯誤（瀏覽器不允許直接呼叫），改用本機模式。
+
+## 各家功能對照
+
+| 功能 | Gemini | OpenRouter | DeepSeek |
+|---|---|---|---|
+| 讀圖片 | ✅ | 依模型 | ❌（會提示未送出） |
+| 讀 PDF | ✅ 原生（含圖表） | ✅ 由 OpenRouter 解析 | 在瀏覽器轉成文字後送出 |
+| Word / Excel / 文字檔 | 轉成文字送出 | 轉成文字送出 | 轉成文字送出 |
+| 連網搜尋 | ✅ Google Search | ✅ web plugin（另計費） | ❌ |
+| 生圖 | ✅ `*-image`、`imagen-*` | ✅ 輸出含 image 的模型 | ❌ |
+| 思考過程 | — | ✅（模型有提供時） | ✅ `deepseek-reasoner` |
+
+## 安全建議
+
+- 到各家後台設 **用量上限／預算警示**（OpenRouter 可對 key 設 credit limit；Google AI Studio 可設預算）。
+- key 外洩時立刻到後台 revoke。
+- 不要把 `.env` 加進 git；`git status` 看到 `.env` 就是設定錯了。
+
+## 檔案
+
+| 檔案 | 用途 |
+|---|---|
+| `index.html` / `style.css` / `app.js` | 前端 |
+| `server.js` | 本機模式的靜態伺服器 + API proxy |
+| `vendor/` | marked、DOMPurify、pdf.js、mammoth、SheetJS（授權見 `vendor/licenses/`） |

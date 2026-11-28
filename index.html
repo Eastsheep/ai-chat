@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP：只允許連到三家 API 與本機 proxy，降低 key 或對話內容被送到其他地方的風險 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://openrouter.ai https://api.deepseek.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>AI Chat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="side-head">
+      <button id="newChat" class="btn primary wide">＋ 新對話</button>
+    </div>
+    <ul id="convList"></ul>
+    <div class="side-foot">
+      <div id="modeBadge" class="badge">偵測中…</div>
+      <button id="openSettings" class="btn wide">⚙︎ 設定與 API key</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <button id="toggleSidebar" class="btn icon" title="對話列表">☰</button>
+      <select id="provider" title="供應商">
+        <option value="gemini">Google Gemini</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="deepseek">DeepSeek</option>
+      </select>
+      <input id="model" list="modelList" placeholder="模型 ID" spellcheck="false" autocomplete="off">
+      <datalist id="modelList"></datalist>
+      <button id="refreshModels" class="btn icon" title="重新抓取模型清單">↻</button>
+      <label class="toggle" title="連網搜尋"><input type="checkbox" id="webSearch"><span>🌐 連網</span></label>
+      <button id="imageMode" class="btn" title="切換到這家的生圖模型">🎨 生圖</button>
+    </header>
+
+    <div id="capsBar"></div>
+    <section id="messages" aria-live="polite"></section>
+
+    <footer id="composer">
+      <div id="attachments"></div>
+      <div class="row">
+        <label class="btn icon" title="上傳檔案（文字、圖片、PDF、Word、Excel）">📎
+          <input type="file" id="fileInput" multiple hidden
+            accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.sql,.yaml,.yml,.log,.docx,.xlsx,.xls">
+        </label>
+        <textarea id="input" rows="1" placeholder="輸入訊息（Enter 送出、Shift+Enter 換行；可貼上或拖曳檔案）"></textarea>
+        <button id="send" class="btn primary">送出</button>
+        <button id="stop" class="btn danger" hidden>停止</button>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>設定</h2>
+    <p id="proxyInfo" class="note"></p>
+
+    <fieldset id="keysBox">
+      <legend>API key（只存在這台電腦的瀏覽器）</legend>
+      <label>Google Gemini<input type="password" id="key_gemini" autocomplete="off" placeholder="AIza…"></label>
+      <label>OpenRouter<input type="password" id="key_openrouter" autocomplete="off" placeholder="sk-or-…"></label>
+      <label>DeepSeek<input type="password" id="key_deepseek" autocomplete="off" placeholder="sk-…"></label>
+      <label class="inline"><input type="checkbox" id="rememberKeys"> 關閉分頁後仍記住 key（存 localStorage）</label>
+      <p class="note warn">未勾選時 key 只存在這個分頁，關掉就清除。放在 GitHub Pages 時，同一個 <code>帳號.github.io</code> 底下的其他頁面也讀得到 localStorage，所以除非你確定其他頁面安全，否則建議不要勾，或改用本機模式（<code>node server.js</code>）。</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>對話</legend>
+      <label>System prompt<textarea id="systemPrompt" rows="3"></textarea></label>
+      <label>Temperature（留空用模型預設）<input type="number" id="temperature" min="0" max="2" step="0.1"></label>
+    </fieldset>
+
+    <div class="row end">
+      <button type="button" id="clearAll" class="btn danger">清除所有對話與 key</button>
+      <button type="button" id="saveSettings" class="btn primary">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
