@@ -1117,7 +1117,24 @@ function bind() {
 }
 
 // ───────────────────────── 啟動 ─────────────────────────
+// iOS：鍵盤開關或回彈時頁面會被整個往上推，導致頂部被狀態列蓋住。
+// 用 visualViewport 的實際高度撐滿畫面，並把被推走的捲動位置拉回 0。
+function fitViewport() {
+  const vv = window.visualViewport;
+  const fix = () => {
+    document.documentElement.style.setProperty('--app-h', `${Math.round(vv ? vv.height : innerHeight)}px`);
+    if (scrollY || document.documentElement.scrollTop) scrollTo(0, 0);
+  };
+  fix();
+  (vv || window).addEventListener('resize', fix);
+  if (vv) vv.addEventListener('scroll', fix);
+  addEventListener('focusout', () => setTimeout(fix, 50));
+  addEventListener('pageshow', fix);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(fix, 50); });
+}
+
 (async function init() {
+  fitViewport();
   bind();
   await Promise.all([detectProxy(), detectRelay()]);
   try { convs = (await DB.all()) || []; } catch { convs = []; }
