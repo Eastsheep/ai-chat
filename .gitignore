@@ -1,0 +1,6 @@
+# 絕對不要把 key 推上 GitHub
+.env
+.env.*
+!.env.example
+node_modules/
+.DS_Store
