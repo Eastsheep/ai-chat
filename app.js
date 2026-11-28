@@ -924,7 +924,7 @@ function renderConvList() {
   for (const c of list) {
     const g = bucket(c.updated || c.created || 0);
     if (g !== last) { h += `<div class="conv-group">${g}</div>`; last = g; }
-    h += `<div role="button" tabindex="0" class="conv${current && c.id === current.id ? ' active' : ''}" data-id="${c.id}"><span class="t">${esc(c.title || '新對話')}</span><span class="ren" role="button" tabindex="0" data-ren="${c.id}" aria-label="重新命名"><svg><use href="#i-compose"/></svg></span><span class="del" role="button" tabindex="0" data-del="${c.id}" aria-label="刪除對話"><svg><use href="#i-trash"/></svg></span></div>`;
+    h += `<div class="swipe"><div class="acts"><button class="act-ren" data-ren="${c.id}" tabindex="-1"><svg><use href="#i-compose"/></svg>改名</button><button class="act-del" data-del="${c.id}" tabindex="-1"><svg><use href="#i-trash"/></svg>刪除</button></div><div role="button" tabindex="0" class="conv${current && c.id === current.id ? ' active' : ''}" data-id="${c.id}"><span class="t">${esc(c.title || '新對話')}</span><span class="ren" role="button" tabindex="0" data-ren="${c.id}" aria-label="重新命名"><svg><use href="#i-compose"/></svg></span><span class="del" role="button" tabindex="0" data-del="${c.id}" aria-label="刪除對話"><svg><use href="#i-trash"/></svg></span></div></div>`;
   }
   nav.innerHTML = h;
 }
@@ -1121,11 +1121,50 @@ function bind() {
     if (del) { if (confirm('刪除這個對話？')) deleteConversation(del.dataset.del); return; }
     const c = e.target.closest('.conv'); if (c) selectConversation(c.dataset.id);
   };
-  $('#convList').onclick = (e) => { if (longPressed) { longPressed = false; return; } convAct(e); };
+  $('#convList').onclick = (e) => {
+    if (longPressed) { longPressed = false; return; }
+    if (swiped) { swiped = false; return; }
+    // 已左滑打開的列：點動作鈕就執行，點其他地方先收回
+    const open = $('#convList .swipe.open');
+    if (open && !e.target.closest('.acts')) { closeSwipe(); return; }
+    closeSwipe(); convAct(e);
+  };
+  // 手機：對話列左滑露出「改名／刪除」
+  const ACT_W = 152;
+  let sw = null, swiped = false;
+  const closeSwipe = () => { for (const r of document.querySelectorAll('#convList .swipe.open')) { r.classList.remove('open'); r.querySelector('.conv').style.transform = ''; r.classList.add('swiping'); setTimeout(() => r.classList.remove('swiping'), 260); } };
+  $('#convList').addEventListener('touchstart', (e) => {
+    const row = e.target.closest('.swipe'); if (!row || e.target.closest('.ren-input,.acts')) { sw = null; return; }
+    const t = e.touches[0];
+    sw = { row, conv: row.querySelector('.conv'), x: t.clientX, y: t.clientY, base: row.classList.contains('open') ? -ACT_W : 0, dir: 0, dx: 0 };
+  }, { passive: true });
+  $('#convList').addEventListener('touchmove', (e) => {
+    if (!sw) return;
+    const t = e.touches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    if (!sw.dir) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; sw.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; if (sw.dir === 'h') { clearTimeout(lpTimer); if (!sw.row.classList.contains('open')) closeSwipe(); sw.conv.style.transition = 'none'; sw.row.classList.add('swiping'); } }
+    if (sw.dir !== 'h') return;
+    e.preventDefault();
+    sw.dx = dx;
+    let x = sw.base + dx; if (x > 0) x = 0; if (x < -ACT_W) x = -ACT_W - (-ACT_W - x) / 4;
+    sw.conv.style.transform = `translateX(${x}px)`;
+  }, { passive: false });
+  const endSwipe = () => {
+    if (!sw) return; const s0 = sw; sw = null;
+    if (s0.dir !== 'h') return;
+    swiped = true; setTimeout(() => { swiped = false; }, 350);
+    s0.conv.style.transition = '';
+    const open = s0.base + s0.dx < -ACT_W / 2;
+    s0.row.classList.toggle('open', open);
+    s0.conv.style.transform = open ? `translateX(${-ACT_W}px)` : '';
+    if (open) navigator.vibrate?.(8);
+    setTimeout(() => s0.row.classList.remove('swiping'), 260);
+  };
+  $('#convList').addEventListener('touchend', endSwipe, { passive: true });
+  $('#convList').addEventListener('touchcancel', endSwipe, { passive: true });
   // 手機：長按對話也能改名
   let lpTimer = 0, longPressed = false;
   $('#convList').addEventListener('touchstart', (e) => {
-    const c = e.target.closest('.conv'); if (!c || e.target.closest('.ren-input,[data-del],[data-ren]')) return;
+    const c = e.target.closest('.conv'); if (!c || e.target.closest('.ren-input,[data-del],[data-ren],.acts')) return;
     lpTimer = setTimeout(() => { longPressed = true; navigator.vibrate?.(10); startRename(c.dataset.id); }, 500);
   }, { passive: true });
   for (const ev of ['touchend', 'touchmove', 'touchcancel']) $('#convList').addEventListener(ev, () => clearTimeout(lpTimer), { passive: true });

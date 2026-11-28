@@ -55,6 +55,9 @@ svg { width: 20px; height: 20px; flex-shrink: 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; letter-spacing: -.01em; }
 .brand img { border-radius: 7px; }
 #convList { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+.swipe { position: relative; border-radius: 10px; overflow: hidden; }
+.swipe .acts { display: none; }
+.swipe .conv { position: relative; transition: transform .22s cubic-bezier(.3, .7, .2, 1); }
 .conv-group { font-size: 12.5px; color: var(--muted); padding: 14px 10px 4px; font-weight: 500; }
 .conv { display: flex; align-items: center; width: 100%; gap: 6px; padding: 8px 10px; border: 0; background: none; border-radius: 10px; cursor: pointer; text-align: left; font-size: 14.5px; color: var(--ink-2); }
 .conv:hover { background: var(--sunk); }
@@ -308,6 +311,19 @@ dialog.sheet::backdrop { background: rgba(14, 15, 30, .38); backdrop-filter: blu
   .side-settings { min-height: 52px; font-size: 17px; gap: 12px; padding: 10px 14px; }
   .side-settings svg { width: 24px; height: 24px; }
   .side-settings .mode { font-size: 14px; }
+  /* 左滑動作取代列內小圖示 */
+  .swipe { border-radius: 12px; }
+  .swipe + .swipe { margin-top: 2px; }
+  .conv { background: var(--surface); touch-action: pan-y; }
+  .conv.active { background: var(--sunk); }
+  .conv .ren, .conv .del { display: none; }
+  .conv { padding-right: 14px; }
+  .swipe .acts { display: flex; position: absolute; inset: 0 0 0 auto; width: 152px; }
+  .acts button { flex: 1; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font: inherit; font-size: 13px; font-weight: 600; color: #fff; cursor: pointer; }
+  .acts button svg { width: 20px; height: 20px; }
+  .act-ren { background: #4442D6; }
+  .act-del { background: #C2412D; }
+  .swipe:not(.open):not(.swiping) .acts { visibility: hidden; }
 }
 @media (min-width: 821px) {
   #toggleSidebar, #newChatTop { visibility: hidden; }
