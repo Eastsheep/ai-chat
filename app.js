@@ -49,6 +49,11 @@ const PROVIDERS = {
 
 // 本機 proxy 狀態：server.js 存在時，/proxy/health 會回報哪些 key 已在 .env 設好
 let proxyOn = { gemini: false, openrouter: false, deepseek: false };
+// Cloudflare 中繼：/health 回報哪些 key 已設成 Worker secret。開著時由 Worker 代呼叫，切到背景也不會中斷
+let relayOn = { gemini: false, openrouter: false, deepseek: false };
+const relayUrl = () => (store.get('relayUrl', '') || '').replace(/\/+$/, '');
+const relayToken = () => Keys.get('relay');
+const viaRelay = (p) => !proxyOn[p] && relayOn[p];
 
 // ───────────────────────── key 儲存 ─────────────────────────
 const Keys = {
@@ -64,11 +69,80 @@ const Keys = {
     }
     store.set('rememberKeys', !!remember);
   },
-  clear() { for (const p of Object.keys(PROVIDERS)) { try { sessionStorage.removeItem('key_' + p); localStorage.removeItem('key_' + p); } catch {} } },
+  clear() { for (const p of [...Object.keys(PROVIDERS), 'relay']) { try { sessionStorage.removeItem('key_' + p); localStorage.removeItem('key_' + p); } catch {} } },
 };
-const hasAccess = (p) => proxyOn[p] || !!Keys.get(p);
-const apiBase = (p) => (proxyOn[p] ? PROVIDERS[p].proxy : PROVIDERS[p].direct);
-const apiHeaders = (p) => (proxyOn[p] ? {} : PROVIDERS[p].auth(Keys.get(p)));
+const hasAccess = (p) => proxyOn[p] || relayOn[p] || !!Keys.get(p);
+const apiBase = (p) => (proxyOn[p] ? PROVIDERS[p].proxy : viaRelay(p) ? `${relayUrl()}/proxy/${p}` : PROVIDERS[p].direct);
+const apiHeaders = (p) => (proxyOn[p] ? {} : viaRelay(p) ? { 'X-Relay-Token': relayToken() } : PROVIDERS[p].auth(Keys.get(p)));
+
+// ───────────────────────── 中繼：背景工作 ─────────────────────────
+// 走中繼時，請 Worker 在背景開一個 job 呼叫 AI，前端用長輪詢把內容接回來。
+// 回傳一個假的 Response，所以後面解析 SSE 的程式完全不用改。
+// relayCtx 由 runAssistant 設定：resume = 要接續的 job id；onJob = job 建立時通知（存起來以便 App 被系統關掉後接續）
+let relayCtx = null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitVisible = () => (document.hidden ? new Promise((r) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : Promise.resolve());
+
+async function streamFetch(p, path, body, signal) {
+  if (!viaRelay(p)) {
+    return fetch(apiBase(p) + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...apiHeaders(p) }, body });
+  }
+  const base = relayUrl(), headers = { 'Content-Type': 'application/json', 'X-Relay-Token': relayToken() };
+  let id = relayCtx && relayCtx.resume;
+  if (!id) {
+    const r = await fetch(base + '/jobs', { method: 'POST', signal, headers, body: `{"provider":${JSON.stringify(p)},"path":${JSON.stringify(path)},"body":${body}}` });
+    if (!r.ok) return r; // 交給 ensureOk 顯示錯誤
+    id = (await r.json()).id;
+    relayCtx && relayCtx.onJob && relayCtx.onJob(id);
+  }
+  const stop = () => { fetch(`${base}/jobs/${id}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {}); };
+  signal && signal.addEventListener('abort', stop, { once: true });
+
+  let from = 0;
+  const poll = async () => {
+    for (let fails = 0; ;) {
+      if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        const r = await fetch(`${base}/jobs/${id}?from=${from}`, { headers, signal, cache: 'no-store' });
+        if (r.status === 404) throw new Error('中繼伺服器上找不到這則回覆（超過 1 小時會自動刪除），請按 ↻ 重新產生。');
+        if (r.status >= 500 && ++fails < 6) { await sleep(1000 * fails); continue; }
+        if (!r.ok) { await ensureOk(r); }
+        const j = await r.json(); from = j.next; return j;
+      } catch (e) {
+        if (e.name === 'AbortError' || !(e instanceof TypeError)) throw e;
+        // 連線被切斷（通常是切到背景）：Worker 那邊還在跑，等回到畫面再接著取
+        if (!document.hidden && ++fails >= 6) throw e;
+        await waitVisible(); await sleep(Math.min(500 * fails, 3000));
+      }
+    }
+  };
+
+  // 第一次輪詢：上游若直接回錯誤（401、404 模型不存在等），轉成一般的錯誤回應
+  const first = await poll();
+  if (first.status === 'error' && first.httpStatus && !first.text) {
+    return new Response(JSON.stringify({ error: { message: first.error } }), { status: first.httpStatus, headers: { 'Content-Type': 'application/json' } });
+  }
+  const enc = new TextEncoder();
+  let pending = first;
+  const stream = new ReadableStream({
+    async pull(ctrl) {
+      for (;;) {
+        const j = pending || await poll(); pending = null;
+        if (j.text) ctrl.enqueue(enc.encode(j.text));
+        if (j.done) {
+          signal && signal.removeEventListener('abort', stop);
+          if (j.status === 'error') ctrl.error(new Error(j.httpStatus ? `HTTP ${j.httpStatus}：${j.error}` : `中繼伺服器：${j.error}`));
+          else if (j.status === 'aborted') ctrl.error(new DOMException('Aborted', 'AbortError'));
+          else ctrl.close();
+          return;
+        }
+        if (j.text) return;
+      }
+    },
+    cancel() { stop(); },
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
 
 // ───────────────────────── IndexedDB（對話）─────────────────────────
 const DB = (() => {
@@ -328,12 +402,10 @@ async function ensureOk(r) {
 
 // ───────────────────────── 呼叫各家 API ─────────────────────────
 async function callGemini(model, msgs, c, out, signal) {
-  const base = apiBase('gemini'), headers = { 'Content-Type': 'application/json', ...apiHeaders('gemini') };
   if (c.imagen) {
     const prompt = [...msgs].reverse().find((m) => m.role === 'user')?.text || '';
-    const r = await ensureOk(await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:predict`, {
-      method: 'POST', headers, signal, body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }),
-    }));
+    const r = await ensureOk(await streamFetch('gemini', `/v1beta/models/${encodeURIComponent(model)}:predict`,
+      JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }), signal));
     const j = await r.json();
     for (const pr of j.predictions || []) if (pr.bytesBase64Encoded) out.images.push({ mime: pr.mimeType || 'image/png', data: pr.bytesBase64Encoded });
     if (!out.images.length) out.text = '沒有產生圖片（可能被安全過濾擋下）。';
@@ -345,9 +417,7 @@ async function callGemini(model, msgs, c, out, signal) {
   if (c.imageOut) body.generationConfig.responseModalities = ['TEXT', 'IMAGE'];
   if (settings.webSearch && c.search) body.tools = [{ google_search: {} }];
 
-  const r = await ensureOk(await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-    method: 'POST', headers, signal, body: JSON.stringify(body),
-  }));
+  const r = await ensureOk(await streamFetch('gemini', `/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, JSON.stringify(body), signal));
   const rawParts = [];
   for await (const ev of sse(r)) {
     const cand = ev.candidates && ev.candidates[0];
@@ -383,7 +453,7 @@ function mergeTextParts(parts) {
 }
 
 async function callOpenAICompat(p, model, msgs, c, out, signal) {
-  const url = apiBase(p) + (p === 'openrouter' ? '/v1/chat/completions' : '/chat/completions');
+  const path = p === 'openrouter' ? '/v1/chat/completions' : '/chat/completions';
   const body = { model, messages: await toOpenAIMessages(msgs, p, c), stream: true };
   if (settings.temperature !== '' && model !== 'deepseek-reasoner') body.temperature = Number(settings.temperature);
   if (p === 'openrouter') {
@@ -393,9 +463,7 @@ async function callOpenAICompat(p, model, msgs, c, out, signal) {
       body.plugins = [...(body.plugins || []), { id: 'file-parser', pdf: { engine: 'pdf-text' } }];
     }
   }
-  const r = await ensureOk(await fetch(url, {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json', ...apiHeaders(p) }, body: JSON.stringify(body),
-  }));
+  const r = await ensureOk(await streamFetch(p, path, JSON.stringify(body), signal));
   for await (const ev of sse(r)) {
     if (ev.error) throw new Error(ev.error.message || JSON.stringify(ev.error));
     const ch = ev.choices && ev.choices[0]; if (!ch) continue;
@@ -560,7 +628,7 @@ async function regenerate() {
   await runAssistant(settings.provider, currentModel().trim());
 }
 
-async function runAssistant(p, model) {
+async function runAssistant(p, model, resumeJob) {
   const c = caps(p, model);
   const msg = { id: uid(), role: 'assistant', provider: p, model, text: '', reasoning: '', images: [], sources: [], ts: Date.now() };
   current.messages.push(msg);
@@ -575,6 +643,12 @@ async function runAssistant(p, model) {
   });
 
   const history = current.messages.slice(0, -1);
+  const conv = current;
+  relayCtx = {
+    resume: resumeJob,
+    onJob: (job) => { store.set('relayPending', { conv: conv.id, msg: msg.id, job, p, model }); conv.updated = Date.now(); persist(conv); },
+  };
+  if (resumeJob) store.set('relayPending', { conv: conv.id, msg: msg.id, job: resumeJob, p, model });
   let wentHidden = document.hidden;
   const onVis = () => { if (document.hidden) wentHidden = true; };
   document.addEventListener('visibilitychange', onVis);
@@ -602,6 +676,7 @@ async function runAssistant(p, model) {
     }
   } finally {
     document.removeEventListener('visibilitychange', onVis);
+    relayCtx = null; store.set('relayPending', null);
     delete msg.addSource; delete msg.update;
     controller = null; setBusy(false);
     cancelAnimationFrame(raf); renderMessages(true);
@@ -852,6 +927,9 @@ function openSettings() {
     inp.disabled = proxyOn[p];
     if (proxyOn[p]) inp.placeholder = '已由電腦上的 .env 提供';
   }
+  for (const p of Object.keys(PROVIDERS)) if (!proxyOn[p] && relayOn[p]) $('#key_' + p).placeholder = '已由中繼伺服器提供（可留空）';
+  $('#relayUrl').value = store.get('relayUrl', '');
+  $('#relayToken').value = relayToken();
   $('#rememberKeys').checked = store.get('rememberKeys', false);
   $('#systemPrompt').value = settings.systemPrompt;
   $('#temperature').value = settings.temperature;
@@ -865,12 +943,50 @@ async function detectProxy() {
   } catch {}
   const any = Object.values(proxyOn).some(Boolean);
   const b = $('#modeBadge');
-  b.textContent = any ? '本機模式' : '';
-  b.classList.toggle('ok', any);
+  b.textContent = any ? '本機模式' : Object.values(relayOn).some(Boolean) ? '中繼模式' : '';
+  b.classList.toggle('ok', !!b.textContent);
   $('#proxyInfo').textContent = any
     ? `已連上電腦上的 server.js。${Object.keys(proxyOn).filter((k) => proxyOn[k]).map((k) => PROVIDERS[k].label).join('、')} 的 key 由 .env 提供，不會進到瀏覽器。`
     : '';
   $('#proxyInfo').hidden = !any;
+}
+
+async function detectRelay() {
+  relayOn = { gemini: false, openrouter: false, deepseek: false };
+  const url = relayUrl(), token = relayToken(), info = $('#relayInfo');
+  let msg = '';
+  if (url && token) {
+    try {
+      const r = await fetch(url + '/health', { headers: { 'X-Relay-Token': token }, cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      if (r.status === 401) msg = '⚠️ 存取 token 不正確（要和 Worker 的 ACCESS_TOKEN 一樣）。';
+      else if (j && j.app === 'ai-chat-relay') {
+        relayOn = { gemini: !!j.gemini, openrouter: !!j.openrouter, deepseek: !!j.deepseek };
+        const on = Object.keys(relayOn).filter((k) => relayOn[k]).map((k) => PROVIDERS[k].label);
+        msg = on.length ? `✅ 已連上中繼伺服器：${on.join('、')} 由 Cloudflare 代呼叫，切到其他 App 也會繼續產生。` : '⚠️ 已連上，但 Worker 還沒有設定任何 API key。';
+      } else msg = '⚠️ 這個網址不是 AI Chat 中繼伺服器。';
+    } catch (e) { msg = '⚠️ 連不到中繼伺服器，暫時改用直接連線。請確認網址正確。'; }
+  } else if (url || token) msg = '請同時填入中繼網址和存取 token。';
+  info.textContent = msg; info.hidden = !msg;
+  detectProxyBadge();
+}
+function detectProxyBadge() {
+  const b = $('#modeBadge');
+  b.textContent = Object.values(proxyOn).some(Boolean) ? '本機模式' : Object.values(relayOn).some(Boolean) ? '中繼模式' : '';
+  b.classList.toggle('ok', !!b.textContent);
+}
+
+// App 在背景被系統關掉、重開後：接續中繼上還在跑（或已完成）的回覆
+async function resumeRelay() {
+  const pj = store.get('relayPending', null);
+  if (!pj || !viaRelay(pj.p)) return;
+  const conv = convs.find((c) => c.id === pj.conv);
+  const last = conv && conv.messages[conv.messages.length - 1];
+  if (!last || last.id !== pj.msg || last.role !== 'assistant') { store.set('relayPending', null); return; }
+  current = conv; renderConvList();
+  conv.messages.pop();
+  toast('接續剛才的回覆');
+  await runAssistant(pj.p, pj.model, pj.job);
 }
 
 // ───────────────────────── 事件 ─────────────────────────
@@ -976,7 +1092,10 @@ function bind() {
   $('#saveSettings').onclick = async () => {
     const map = {};
     for (const p of Object.keys(PROVIDERS)) if (!proxyOn[p]) map[p] = $('#key_' + p).value.trim();
+    map.relay = $('#relayToken').value.trim();
     Keys.setAll(map, $('#rememberKeys').checked);
+    store.set('relayUrl', $('#relayUrl').value.trim().replace(/\/+$/, ''));
+    await detectRelay();
     settings.systemPrompt = $('#systemPrompt').value; settings.temperature = $('#temperature').value; saveSettings();
     $('#settings').close();
     for (const p of Object.keys(PROVIDERS)) if (hasAccess(p)) await fetchModels(p);
@@ -993,9 +1112,10 @@ function bind() {
 // ───────────────────────── 啟動 ─────────────────────────
 (async function init() {
   bind();
-  await detectProxy();
+  await Promise.all([detectProxy(), detectRelay()]);
   try { convs = (await DB.all()) || []; } catch { convs = []; }
   renderConvList(); renderHeader(); renderMessages(); updateSendState();
   getModelIds(settings.provider).then(renderHeader);
+  resumeRelay();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

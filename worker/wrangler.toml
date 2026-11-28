@@ -1,0 +1,18 @@
+# AI Chat 中繼伺服器（Cloudflare Worker）
+# 部署步驟見 worker/README.md
+name = "ai-chat-relay"
+main = "src/index.js"
+# 2026-10-01 之後的相容日期：Durable Object 在沒有連線的客戶端時，進行中的 fetch 仍會讓它保持運作（每個操作最多 15 分鐘）
+compatibility_date = "2026-11-01"
+
+[vars]
+# 允許呼叫這個 Worker 的網頁來源（逗號分隔）
+ALLOWED_ORIGINS = "https://eastsheep.github.io,http://localhost:8787,http://127.0.0.1:8787"
+
+[[durable_objects.bindings]]
+name = "JOBS"
+class_name = "Job"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Job"]

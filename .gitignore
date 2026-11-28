@@ -4,3 +4,7 @@
 !.env.example
 node_modules/
 .DS_Store
+
+# Cloudflare Worker 本機開發用的 secrets
+worker/.dev.vars
+worker/.wrangler/
