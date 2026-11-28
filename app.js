@@ -894,6 +894,26 @@ function renderMessages(keepScroll) {
 }
 function stickToBottom() { const b = $('#messages'); if (b.scrollHeight - b.scrollTop - b.clientHeight < 160) b.scrollTop = b.scrollHeight; }
 
+// 對話改名：把標題換成輸入框，Enter 或點別處儲存，Esc 取消
+function startRename(id) {
+  const c = convs.find((x) => x.id === id) || (current && current.id === id ? current : null); if (!c) return;
+  const row = document.querySelector(`.conv[data-id="${CSS.escape(id)}"]`); if (!row) return;
+  const t = row.querySelector('.t');
+  const inp = document.createElement('input');
+  inp.className = 'ren-input'; inp.value = c.title || ''; inp.maxLength = 80; inp.setAttribute('aria-label', '對話名稱'); inp.enterKeyHint = 'done';
+  t.replaceWith(inp); row.classList.add('renaming');
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    if (save && v && v !== c.title) { c.title = v; await persist(c); toast('已重新命名'); }
+    renderConvList();
+  };
+  inp.addEventListener('keydown', (e) => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
+
 function renderConvList() {
   const nav = $('#convList');
   const list = [...convs].filter((c) => c.messages?.length).sort((a, b) => (b.updated || 0) - (a.updated || 0));
@@ -904,7 +924,7 @@ function renderConvList() {
   for (const c of list) {
     const g = bucket(c.updated || c.created || 0);
     if (g !== last) { h += `<div class="conv-group">${g}</div>`; last = g; }
-    h += `<div role="button" tabindex="0" class="conv${current && c.id === current.id ? ' active' : ''}" data-id="${c.id}"><span class="t">${esc(c.title || '新對話')}</span><span class="del" role="button" tabindex="0" data-del="${c.id}" aria-label="刪除對話"><svg><use href="#i-trash"/></svg></span></div>`;
+    h += `<div role="button" tabindex="0" class="conv${current && c.id === current.id ? ' active' : ''}" data-id="${c.id}"><span class="t">${esc(c.title || '新對話')}</span><span class="ren" role="button" tabindex="0" data-ren="${c.id}" aria-label="重新命名"><svg><use href="#i-compose"/></svg></span><span class="del" role="button" tabindex="0" data-del="${c.id}" aria-label="刪除對話"><svg><use href="#i-trash"/></svg></span></div>`;
   }
   nav.innerHTML = h;
 }
@@ -1091,12 +1111,23 @@ function bind() {
   const fresh = () => { newConversation(); closeSidebar(); input.focus(); };
   $('#newChat').onclick = fresh; $('#newChatTop').onclick = fresh;
   const convAct = (e) => {
+    if (e.target.closest('.ren-input')) return;
+    const ren = e.target.closest('[data-ren]');
+    if (ren) { startRename(ren.dataset.ren); return; }
     const del = e.target.closest('[data-del]');
     if (del) { if (confirm('刪除這個對話？')) deleteConversation(del.dataset.del); return; }
     const c = e.target.closest('.conv'); if (c) selectConversation(c.dataset.id);
   };
-  $('#convList').onclick = convAct;
-  $('#convList').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); convAct(e); } };
+  $('#convList').onclick = (e) => { if (longPressed) { longPressed = false; return; } convAct(e); };
+  // 手機：長按對話也能改名
+  let lpTimer = 0, longPressed = false;
+  $('#convList').addEventListener('touchstart', (e) => {
+    const c = e.target.closest('.conv'); if (!c || e.target.closest('.ren-input,[data-del],[data-ren]')) return;
+    lpTimer = setTimeout(() => { longPressed = true; navigator.vibrate?.(10); startRename(c.dataset.id); }, 500);
+  }, { passive: true });
+  for (const ev of ['touchend', 'touchmove', 'touchcancel']) $('#convList').addEventListener(ev, () => clearTimeout(lpTimer), { passive: true });
+  $('#convList').addEventListener('contextmenu', (e) => { if (e.target.closest('.conv') && !e.target.closest('.ren-input')) e.preventDefault(); });
+  $('#convList').onkeydown = (e) => { if (e.target.closest('.ren-input')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); convAct(e); } };
   $('#toggleSidebar').onclick = openSidebar;
   $('#scrim').onclick = closeSidebar;
 
