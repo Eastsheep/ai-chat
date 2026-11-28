@@ -513,7 +513,7 @@ let sheetProvider = 'gemini';
 async function openModelSheet() {
   sheetProvider = settings.provider;
   $('#modelSearch').value = '';
-  $('#modelSheet').showModal();
+  $('#modelSheet').showModal(); noAutoFocus();
   await renderModelList();
   if (matchMedia('(min-width: 821px)').matches) $('#modelSearch').focus();
 }
@@ -955,6 +955,9 @@ function openSidebar() { $('#sidebar').classList.add('open'); $('#scrim').hidden
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('#scrim').hidden = true; }
 
 // ───────────────────────── 設定 ─────────────────────────
+// 對話框打開時瀏覽器會自動聚焦第一個按鈕，手機上會出現一圈紫框；觸控裝置改成不聚焦
+function noAutoFocus() { if (matchMedia('(pointer: coarse)').matches) document.activeElement?.blur?.(); }
+
 function openSettings() {
   for (const p of Object.keys(PROVIDERS)) {
     const inp = $('#key_' + p); inp.value = Keys.get(p);
@@ -968,7 +971,7 @@ function openSettings() {
   $('#autoFiles').checked = settings.autoFiles !== false;
   $('#systemPrompt').value = settings.systemPrompt;
   $('#temperature').value = settings.temperature;
-  $('#settings').showModal();
+  $('#settings').showModal(); noAutoFocus();
 }
 
 async function detectProxy() {
