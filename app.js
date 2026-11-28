@@ -160,37 +160,6 @@ async function fetchModels(p) {
   return store.get('models_' + p, PROVIDERS[p].fallbackModels);
 }
 
-async function loadModelList(force) {
-  const p = settings.provider;
-  let ids = !force && store.get('models_' + p, null);
-  if (!ids) ids = await fetchModels(p);
-  const dl = $('#modelList'); dl.innerHTML = '';
-  for (const id of ids) {
-    const o = document.createElement('option'); o.value = id;
-    const meta = p === 'openrouter' && modelMeta.openrouter[id];
-    if (meta && meta.name) o.label = meta.name;
-    dl.appendChild(o);
-  }
-  return ids;
-}
-
-function currentModel() { return settings.models[settings.provider] || PROVIDERS[settings.provider].defaultModel; }
-
-function renderCaps() {
-  const p = settings.provider, m = currentModel(), c = caps(p, m);
-  const ws = $('#webSearch');
-  ws.disabled = !c.search; ws.checked = c.search && settings.webSearch;
-  $('#imageMode').disabled = !PROVIDERS[p].imageModel;
-  $('#imageMode').classList.toggle('on', c.imageOut);
-  const parts = [];
-  if (!hasAccess(p)) parts.push(`<span class="warn">尚未設定 ${PROVIDERS[p].label} 的 API key，請到「設定」填入，或用本機模式。</span>`);
-  parts.push(c.vision ? '可讀圖片' : '<span class="warn">不支援圖片</span>');
-  parts.push(c.pdf ? '可讀 PDF' : 'PDF 會先在瀏覽器轉成文字');
-  parts.push(c.search ? '可連網' : '<span class="warn">不支援連網</span>');
-  if (c.imageOut) parts.push('🎨 生圖模型');
-  $('#capsBar').innerHTML = parts.join(' · ');
-}
-
 // ───────────────────────── 附件處理 ─────────────────────────
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|js|mjs|ts|tsx|jsx|py|java|c|h|cpp|hpp|cs|go|rs|rb|php|sh|sql|ya?ml|toml|ini|log|css|scss|tex)$/i;
 const MAX_INLINE = 18 * 1024 * 1024;
@@ -245,19 +214,6 @@ async function fileToPart(file) {
   }
   throw new Error(`${name}：不支援的檔案格式（${type || '未知'}）`);
 }
-
-async function addFiles(files) {
-  for (const f of files) {
-    try { pending.push(await fileToPart(f)); } catch (e) { toast(e.message); }
-  }
-  renderPending();
-}
-
-function chipHTML(a, i, removable) {
-  const icon = a.kind === 'image' ? `<img src="data:${a.mime};base64,${a.data}" alt="">` : a.kind === 'pdf' ? '📄' : '📝';
-  return `<span class="chip">${icon}<span class="n" title="${esc(a.name)}">${esc(a.name)}</span>${removable ? `<button data-rm="${i}" title="移除">✕</button>` : ''}</span>`;
-}
-function renderPending() { $('#attachments').innerHTML = pending.map((a, i) => chipHTML(a, i, true)).join(''); }
 
 // ───────────────────────── 請求格式轉換 ─────────────────────────
 const fileBlock = (name, text) => `\n\n--- 檔案：${name} ---\n${text}\n--- 檔案結束 ---`;
@@ -417,45 +373,174 @@ async function callOpenAICompat(p, model, msgs, c, out, signal) {
   }
 }
 
+// ───────────────────────── 模型選擇 ─────────────────────────
+function currentModel() { return settings.models[settings.provider] || PROVIDERS[settings.provider].defaultModel; }
+
+function prettyName(p, id) {
+  if (p === 'openrouter') {
+    const n = modelMeta.openrouter[id]?.name;
+    if (n) return n.replace(/^[^:]+:\s*/, '');
+  }
+  const base = id.includes('/') ? id.split('/').pop() : id;
+  return base.replace(/[-_]/g, ' ')
+    .replace(/\b(gpt|ai|api)\b/gi, (m) => m.toUpperCase())
+    .replace(/\bdeepseek\b/gi, 'DeepSeek')
+    .replace(/\b([a-z])/g, (m) => m.toUpperCase())
+    .replace(/\b(\d+)(b)\b/gi, '$1B');
+}
+
+function recentModels() { return store.get('recentModels', []); }
+function pushRecent(p, id) {
+  const r = recentModels().filter((x) => !(x.p === p && x.id === id));
+  r.unshift({ p, id }); store.set('recentModels', r.slice(0, 6));
+}
+
+async function getModelIds(p, force) {
+  let ids = !force && store.get('models_' + p, null);
+  if (!ids) ids = await fetchModels(p);
+  return ids;
+}
+
+let sheetProvider = 'gemini';
+async function openModelSheet() {
+  sheetProvider = settings.provider;
+  $('#modelSearch').value = '';
+  $('#modelSheet').showModal();
+  await renderModelList();
+  if (matchMedia('(min-width: 821px)').matches) $('#modelSearch').focus();
+}
+
+function capIcons(c) {
+  return (c.vision ? '<svg><title>可讀圖片</title><use href="#i-eye"/></svg>' : '') +
+    (c.search ? '<svg><title>可連網</title><use href="#i-globe"/></svg>' : '') +
+    (c.imageOut ? '<svg><title>可生圖</title><use href="#i-image"/></svg>' : '');
+}
+
+async function renderModelList(force) {
+  const p = sheetProvider;
+  document.querySelectorAll('#providerSeg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.p === p)));
+  const box = $('#modelListBox');
+  const pre = hasAccess(p) ? '' : `<div class="ml-empty">還沒有 ${PROVIDERS[p].label} 的 API key，下面是預設清單。<br><button class="text-btn" data-open-settings>到設定填入</button></div>`;
+  const ids = await getModelIds(p, force);
+  const q = $('#modelSearch').value.trim().toLowerCase();
+  const cur = p === settings.provider ? currentModel() : null;
+  const match = (id) => !q || id.toLowerCase().includes(q) || prettyName(p, id).toLowerCase().includes(q);
+  const item = (id) => `<button class="ml-item" data-id="${esc(id)}"><span class="nm"><span>${esc(prettyName(p, id))}</span><small>${esc(id)}</small></span><span class="cap">${capIcons(caps(p, id))}</span><span class="ck">${id === cur ? '<svg><use href="#i-check"/></svg>' : ''}</span></button>`;
+
+  let h = '';
+  const rec = recentModels().filter((r) => r.p === p && match(r.id)).map((r) => r.id);
+  if (rec.length && !q) h += `<div class="ml-group">最近使用</div>` + rec.map(item).join('');
+  const list = ids.filter(match);
+  const img = list.filter((id) => caps(p, id).imageOut);
+  const chat = list.filter((id) => !caps(p, id).imageOut);
+  if (chat.length) h += `<div class="ml-group">聊天</div>` + chat.map(item).join('');
+  if (img.length) h += `<div class="ml-group">生圖</div>` + img.map(item).join('');
+  if (q && !ids.includes(q)) h += `<button class="ml-item custom" data-id="${esc($('#modelSearch').value.trim())}"><span class="nm"><span>使用「${esc($('#modelSearch').value.trim())}」</span><small>自訂模型 ID</small></span></button>`;
+  if (!h) h = '<div class="ml-empty">找不到符合的模型</div>';
+  box.innerHTML = pre + h;
+}
+
+function chooseModel(p, id) {
+  settings.provider = p; settings.models[p] = id; saveSettings(); pushRecent(p, id);
+  $('#modelSheet').close(); renderHeader();
+}
+
+function renderHeader() {
+  const p = settings.provider, m = currentModel(), c = caps(p, m);
+  $('#modelName').textContent = prettyName(p, m);
+  $('#providerName').textContent = PROVIDERS[p].label;
+  const ws = $('#webSearch');
+  ws.disabled = !c.search;
+  ws.setAttribute('aria-pressed', String(c.search && settings.webSearch));
+  ws.title = c.search ? '連網搜尋' : '這個模型不支援連網搜尋';
+  const im = $('#imageMode');
+  im.disabled = !PROVIDERS[p].imageModel;
+  im.setAttribute('aria-pressed', String(c.imageOut));
+  im.title = PROVIDERS[p].imageModel ? (c.imageOut ? '切回聊天模型' : '切換到生圖模型') : 'DeepSeek 不支援生圖';
+  renderNotice();
+}
+
+function renderNotice() {
+  const p = settings.provider, c = caps(p, currentModel()), n = $('#notice');
+  let msg = '';
+  if (!hasAccess(p)) msg = `還沒有 ${PROVIDERS[p].label} 的 API key，請到設定填入。`;
+  else if (!c.vision && pending.some((a) => a.kind === 'image')) msg = '這個模型看不到圖片，圖片不會送出。';
+  n.textContent = msg; n.hidden = !msg;
+}
+
+// ───────────────────────── 附件 UI ─────────────────────────
+async function addFiles(files) {
+  for (const f of files) {
+    try { pending.push(await fileToPart(f)); } catch (e) { toast(e.message); }
+  }
+  renderPending();
+}
+
+const KIND_LABEL = { image: '圖片', pdf: 'PDF', text: '文字' };
+function fileHTML(a, i, removable) {
+  const ext = (a.name.split('.').pop() || '').toUpperCase();
+  const thumb = a.kind === 'image'
+    ? `<img class="th" src="data:${a.mime};base64,${a.data}" alt="">`
+    : `<span class="fi"><svg><use href="#i-doc"/></svg></span>`;
+  return `<span class="file${a.kind === 'image' ? ' img-only' : ''}" title="${esc(a.name)}">${thumb}<span class="fn"><span>${esc(a.name)}</span><small>${a.kind === 'text' ? ext || KIND_LABEL.text : KIND_LABEL[a.kind]}</small></span>${removable ? `<button class="rm" data-rm="${i}" aria-label="移除 ${esc(a.name)}"><svg><use href="#i-x"/></svg></button>` : ''}</span>`;
+}
+function renderPending() {
+  $('#attachments').innerHTML = pending.map((a, i) => fileHTML(a, i, true)).join('');
+  updateSendState(); renderNotice();
+}
+function updateSendState() { $('#send').disabled = !$('#input').value.trim() && !pending.length; }
+
 // ───────────────────────── 送出 ─────────────────────────
 async function send() {
   if (controller) return;
   const text = $('#input').value.trim();
   if (!text && !pending.length) return;
-  const p = settings.provider, model = currentModel().trim(), c = caps(p, model);
-  if (!hasAccess(p)) { openSettings(); toast(`請先設定 ${PROVIDERS[p].label} 的 API key`); return; }
-  if (!model) { toast('請先選擇模型'); return; }
+  const p = settings.provider, model = currentModel().trim();
+  if (!hasAccess(p)) { openSettings(); toast(`請先填入 ${PROVIDERS[p].label} 的 API key`); return; }
 
   if (!current) newConversation();
   current.messages.push({ id: uid(), role: 'user', text, attachments: pending, ts: Date.now() });
   if (!current.title || current.title === '新對話') current.title = (text || pending[0]?.name || '新對話').slice(0, 40);
   pending = []; renderPending();
-  $('#input').value = ''; autoGrow();
+  $('#input').value = ''; autoGrow(); updateSendState();
+  pushRecent(p, model);
+  await runAssistant(p, model);
+}
 
+async function regenerate() {
+  if (controller || !current) return;
+  const last = current.messages[current.messages.length - 1];
+  if (last?.role === 'assistant') current.messages.pop();
+  if (!current.messages.length) return;
+  await runAssistant(settings.provider, currentModel().trim());
+}
+
+async function runAssistant(p, model) {
+  const c = caps(p, model);
   const msg = { id: uid(), role: 'assistant', provider: p, model, text: '', reasoning: '', images: [], sources: [], ts: Date.now() };
   current.messages.push(msg);
+  controller = new AbortController(); setBusy(true);
   renderMessages();
   const el = document.querySelector(`[data-id="${msg.id}"]`);
 
   let raf = 0;
   const out = Object.assign(msg, {
     addSource(url, title) { if (url && !msg.sources.some((s) => s.url === url)) msg.sources.push({ url, title: title || url }); },
-    update() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paintAssistant(el, msg, true); scrollDown(); }); },
+    update() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paintAssistant(el, msg, true); stickToBottom(); }); },
   });
 
-  controller = new AbortController(); setBusy(true);
   const history = current.messages.slice(0, -1);
   try {
     if (p === 'gemini') await callGemini(model, history, c, out, controller.signal);
     else await callOpenAICompat(p, model, history, c, out, controller.signal);
     if (!msg.text && !msg.images.length && !msg.reasoning) msg.text = '（模型沒有回傳內容）';
   } catch (e) {
-    if (e.name === 'AbortError') msg.text += '\n\n_（已停止）_';
+    if (e.name === 'AbortError') msg.stopped = true;
     else msg.error = friendlyError(e, p);
   } finally {
     delete msg.addSource; delete msg.update;
     controller = null; setBusy(false);
-    cancelAnimationFrame(raf); paintAssistant(el, msg, false); scrollDown();
+    cancelAnimationFrame(raf); renderMessages(true);
     current.updated = Date.now();
     await persist(current); renderConvList();
   }
@@ -464,7 +549,7 @@ async function send() {
 function friendlyError(e, p) {
   const m = String(e.message || e);
   if (e instanceof TypeError && /fetch|network|Load failed/i.test(m)) {
-    return `連線失敗：${m}\n可能是瀏覽器的 CORS 限制（${PROVIDERS[p].label} 不允許網頁直接呼叫）或網路問題。請改用本機模式：在專案資料夾執行 node server.js，再開 http://localhost:8787。`;
+    return `連不到 ${PROVIDERS[p].label}（${m}）。\n可能是網路中斷，或這家不允許網頁直接呼叫。後者請在電腦上用本機模式：執行 node server.js 後開 http://localhost:8787。`;
   }
   return m;
 }
@@ -477,68 +562,111 @@ async function persist(conv) {
 marked.setOptions({ gfm: true, breaks: true });
 function md(s) {
   const html = DOMPurify.sanitize(marked.parse(s || ''), { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] });
-  return html;
+  return html.replace(/<table>/g, '<div class="tbl"><table>').replace(/<\/table>/g, '</table></div>');
 }
 
 function paintAssistant(el, m, streaming) {
   if (!el) return;
-  const b = el.querySelector('.bubble');
-  let h = '';
-  if (m.reasoning) h += `<details class="reason"${streaming && !m.text ? ' open' : ''}><summary>思考過程</summary><div>${esc(m.reasoning)}</div></details>`;
-  h += `<div class="mdbody${streaming ? ' cursor' : ''}">${md(m.text)}</div>`;
+  el.classList.toggle('streaming', streaming && !!m.text);
+  const b = el.querySelector('.a-body');
+  let h = `<div class="a-meta">${esc(prettyName(m.provider, m.model))}</div>`;
+  if (m.reasoning) h += `<details class="reason"${streaming && !m.text ? ' open' : ''}><summary><svg><use href="#i-brain"/></svg>${streaming && !m.text ? '思考中…' : '思考過程'}</summary><div>${esc(m.reasoning)}</div></details>`;
+  if (streaming && !m.text && !m.reasoning && !m.images.length) h += '<div class="typing" aria-label="回覆中"><i></i><i></i><i></i></div>';
+  if (m.text) h += `<div class="md">${md(m.text)}</div>`;
   m.images.forEach((im, i) => {
     const src = `data:${im.mime};base64,${im.data}`;
-    h += `<img class="gen" src="${src}" alt="生成圖片 ${i + 1}"><a class="dl" href="${src}" download="image-${m.id}-${i + 1}.${(im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg')}">下載圖片</a>`;
+    const ext = (im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><a href="${src}" download="ai-chat-${m.id}-${i + 1}.${ext}">下載</a></div>`;
   });
+  if (m.queries?.length) h += `<div class="queries"><svg><use href="#i-search"/></svg>搜尋了「${esc(m.queries.join('」「'))}」</div>`;
   if (m.sources?.length) {
-    h += `<div class="sources">🔎 參考來源${m.queries ? `（搜尋：${esc(m.queries.join('、'))}）` : ''}<ol>` +
-      m.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a></li>`).join('') + '</ol></div>';
+    h += '<div class="sources">' + m.sources.map((s, i) => {
+      let host = s.title; try { host = s.title && s.title !== s.url ? s.title : new URL(s.url).hostname.replace(/^www\./, ''); } catch {}
+      return `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(s.url)}"><b>${i + 1}</b><span>${esc(host)}</span></a>`;
+    }).join('') + '</div>';
   }
-  if (m.error) h += `<div class="err">⚠️ ${esc(m.error)}</div>`;
+  if (m.stopped) h += '<div class="queries">已停止產生</div>';
+  if (m.error) h += `<div class="err">${esc(m.error)}</div>`;
+  if (!streaming) {
+    const isLast = current && current.messages[current.messages.length - 1] === m;
+    h += `<div class="actions">${m.text ? '<button data-act="copy" title="複製" aria-label="複製"><svg><use href="#i-copy"/></svg></button>' : ''}${isLast ? '<button data-act="retry" title="重新產生" aria-label="重新產生"><svg><use href="#i-retry"/></svg></button>' : ''}</div>`;
+  }
   b.innerHTML = h;
   if (!streaming) addCopyButtons(b);
 }
 
 function addCopyButtons(root) {
   root.querySelectorAll('pre').forEach((pre) => {
-    const btn = document.createElement('button'); btn.className = 'copy'; btn.textContent = '複製';
-    btn.onclick = () => { navigator.clipboard.writeText(pre.innerText.replace(/複製$/, '')).then(() => { btn.textContent = '已複製'; setTimeout(() => (btn.textContent = '複製'), 1200); }); };
+    const btn = document.createElement('button'); btn.className = 'code-copy'; btn.textContent = '複製';
+    btn.onclick = () => {
+      const code = pre.querySelector('code')?.innerText ?? pre.innerText;
+      navigator.clipboard.writeText(code).then(() => { btn.textContent = '已複製'; setTimeout(() => (btn.textContent = '複製'), 1200); });
+    };
     pre.appendChild(btn);
   });
-  root.querySelectorAll('a[href]').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+  root.querySelectorAll('.md a[href]').forEach((a) => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
 }
 
-function renderMessages() {
-  const box = $('#messages');
-  if (!current || !current.messages.length) {
-    box.innerHTML = `<div class="empty"><h1>有什麼想問的？</h1><p>上方選供應商與模型；📎 可上傳文字、圖片、PDF、Word、Excel；🌐 開連網搜尋；🎨 切到生圖模型。</p></div>`;
-    return;
-  }
-  box.innerHTML = current.messages.map((m) => {
-    if (m.role === 'user') {
-      return `<div class="msg user" data-id="${m.id}"><div class="bubble">${esc(m.text)}${m.attachments?.length ? `<div class="chips">${m.attachments.map((a) => chipHTML(a)).join('')}</div>` : ''}</div></div>`;
-    }
-    return `<div class="msg assistant" data-id="${m.id}"><div class="meta">${esc(PROVIDERS[m.provider]?.label || m.provider)} · ${esc(m.model)}</div><div class="bubble"></div></div>`;
-  }).join('');
-  for (const m of current.messages) if (m.role === 'assistant') paintAssistant(box.querySelector(`[data-id="${m.id}"]`), m, false);
-  scrollDown();
+function greeting() {
+  const h = new Date().getHours();
+  return h < 5 ? '夜深了，想聊什麼？' : h < 11 ? '早安，今天想做什麼？' : h < 14 ? '午安，有什麼要處理的？' : h < 18 ? '下午好，想問什麼？' : '晚安，想聊什麼？';
 }
+
+const STARTERS = [
+  { icon: 'i-globe', title: '查最新的 AI 伺服器 CCL 市場動態', sub: '開啟連網搜尋，附上來源', text: '整理最近一個月 AI 伺服器用 CCL（高速高頻材料）的市場動態，包含主要廠商、價格趨勢與產能消息，附上來源。', web: true },
+  { icon: 'i-doc', title: '幫我讀一份 PDF 並整理重點', sub: '先按 ＋ 上傳檔案', text: '請幫我整理這份文件的重點，結論先行，最後列出需要決策的事項。', file: true },
+  { icon: 'i-image', title: '畫一張產品概念圖', sub: '自動切換到生圖模型', text: '畫一張極簡風格的產品概念圖：一片半透明的高頻電路基板，背景是深藍色，柔和的側光。', image: true },
+  { icon: 'i-spark', title: '把重點改寫成給技術長的英文 email', sub: '高層溝通、結論先行', text: '請把以下重點改寫成給技術長的英文 email，high level、結論先行、不超過 150 字：\n\n' },
+];
+
+function renderWelcome() {
+  const p = settings.provider;
+  return `<div class="welcome">
+    <img class="mark" src="icons/favicon.svg" alt="">
+    <h1>${greeting()}</h1>
+    <p>正在使用 ${esc(prettyName(p, currentModel()))}，可以點上方切換模型。</p>
+    <div class="starters">${STARTERS.map((s, i) => `<button class="starter" data-starter="${i}"><svg><use href="#${s.icon}"/></svg><span>${esc(s.title)}<br><small>${esc(s.sub)}</small></span></button>`).join('')}</div>
+    ${Object.keys(PROVIDERS).some(hasAccess) ? '' : '<div class="setup-card"><span>先填入至少一家的 API key 才能開始。</span><button class="primary-btn sm" data-open-settings>前往設定</button></div>'}
+  </div>`;
+}
+
+function renderMessages(keepScroll) {
+  const box = $('#messages');
+  if (!current || !current.messages.length) { box.innerHTML = renderWelcome(); return; }
+  const prev = box.scrollTop, nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  box.innerHTML = '<div class="thread">' + current.messages.map((m) => {
+    if (m.role === 'user') {
+      const files = m.attachments?.length ? `<div class="files">${m.attachments.map((a) => fileHTML(a)).join('')}</div>` : '';
+      return `<div class="msg user" data-id="${m.id}">${files}${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}</div>`;
+    }
+    return `<div class="msg assistant" data-id="${m.id}"><div class="avatar"><svg><use href="#i-spark"/></svg></div><div class="a-body"></div></div>`;
+  }).join('') + '</div>';
+  for (const m of current.messages) if (m.role === 'assistant') paintAssistant(box.querySelector(`[data-id="${m.id}"]`), m, !!(controller && m === current.messages[current.messages.length - 1]));
+  if (keepScroll && !nearBottom) box.scrollTop = prev; else box.scrollTop = box.scrollHeight;
+}
+function stickToBottom() { const b = $('#messages'); if (b.scrollHeight - b.scrollTop - b.clientHeight < 160) b.scrollTop = b.scrollHeight; }
 
 function renderConvList() {
-  const ul = $('#convList');
-  const list = [...convs].sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  ul.innerHTML = list.map((c) => `<li data-id="${c.id}" class="${current && c.id === current.id ? 'active' : ''}"><span class="t">${esc(c.title || '新對話')}</span><button class="del" data-del="${c.id}" title="刪除">🗑</button></li>`).join('');
+  const nav = $('#convList');
+  const list = [...convs].filter((c) => c.messages?.length).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!list.length) { nav.innerHTML = '<div class="side-empty">還沒有對話</div>'; return; }
+  const day = 864e5, today = new Date().setHours(0, 0, 0, 0);
+  const bucket = (t) => (t >= today ? '今天' : t >= today - day ? '昨天' : t >= today - 7 * day ? '過去 7 天' : t >= today - 30 * day ? '過去 30 天' : '更早');
+  let h = '', last = '';
+  for (const c of list) {
+    const g = bucket(c.updated || c.created || 0);
+    if (g !== last) { h += `<div class="conv-group">${g}</div>`; last = g; }
+    h += `<div role="button" tabindex="0" class="conv${current && c.id === current.id ? ' active' : ''}" data-id="${c.id}"><span class="t">${esc(c.title || '新對話')}</span><span class="del" role="button" tabindex="0" data-del="${c.id}" aria-label="刪除對話"><svg><use href="#i-trash"/></svg></span></div>`;
+  }
+  nav.innerHTML = h;
 }
 
-function scrollDown() { const b = $('#messages'); b.scrollTop = b.scrollHeight; }
 function setBusy(on) { $('#send').hidden = on; $('#stop').hidden = !on; }
-function autoGrow() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, window.innerHeight * 0.4) + 'px'; }
+function autoGrow() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, window.innerHeight * 0.38) + 'px'; }
 let toastTimer;
 function toast(msg) {
-  let t = $('#toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t);
-    Object.assign(t.style, { position: 'fixed', bottom: '90px', left: '50%', transform: 'translateX(-50%)', background: 'var(--text)', color: 'var(--bg)', padding: '8px 14px', borderRadius: '8px', fontSize: '14px', zIndex: 99, maxWidth: '90vw' }); }
-  t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4000);
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 3200);
 }
 
 // ───────────────────────── 對話管理 ─────────────────────────
@@ -548,19 +676,22 @@ function newConversation() {
 }
 function selectConversation(id) {
   current = convs.find((c) => c.id === id) || null; renderConvList(); renderMessages();
-  $('#sidebar').classList.remove('open');
+  closeSidebar();
 }
 async function deleteConversation(id) {
   convs = convs.filter((c) => c.id !== id); await DB.del(id);
   if (current && current.id === id) current = null;
   renderConvList(); renderMessages();
 }
+function openSidebar() { $('#sidebar').classList.add('open'); $('#scrim').hidden = false; }
+function closeSidebar() { $('#sidebar').classList.remove('open'); $('#scrim').hidden = true; }
 
 // ───────────────────────── 設定 ─────────────────────────
 function openSettings() {
   for (const p of Object.keys(PROVIDERS)) {
     const inp = $('#key_' + p); inp.value = Keys.get(p);
-    inp.disabled = proxyOn[p]; inp.placeholder = proxyOn[p] ? '已由本機 .env 提供' : inp.placeholder;
+    inp.disabled = proxyOn[p];
+    if (proxyOn[p]) inp.placeholder = '已由電腦上的 .env 提供';
   }
   $('#rememberKeys').checked = store.get('rememberKeys', false);
   $('#systemPrompt').value = settings.systemPrompt;
@@ -575,50 +706,56 @@ async function detectProxy() {
   } catch {}
   const any = Object.values(proxyOn).some(Boolean);
   const b = $('#modeBadge');
-  b.textContent = any ? `本機模式：${Object.keys(proxyOn).filter((k) => proxyOn[k]).map((k) => PROVIDERS[k].label).join('、')} 由 .env 提供` : '瀏覽器模式：key 存在此瀏覽器';
+  b.textContent = any ? '本機模式' : '';
   b.classList.toggle('ok', any);
   $('#proxyInfo').textContent = any
-    ? '已偵測到本機 server.js。.env 有設定的供應商不需要在這裡填 key，key 不會進到瀏覽器。'
-    : '目前是瀏覽器模式。若想讓 key 完全不進瀏覽器，請在專案資料夾執行 node server.js 並開 http://localhost:8787。';
+    ? `已連上電腦上的 server.js。${Object.keys(proxyOn).filter((k) => proxyOn[k]).map((k) => PROVIDERS[k].label).join('、')} 的 key 由 .env 提供，不會進到瀏覽器。`
+    : '';
+  $('#proxyInfo').hidden = !any;
 }
 
 // ───────────────────────── 事件 ─────────────────────────
 function bind() {
-  $('#provider').value = settings.provider;
-  $('#model').value = currentModel();
-  $('#provider').onchange = async () => {
-    settings.provider = $('#provider').value; saveSettings();
-    $('#model').value = currentModel(); renderCaps(); await loadModelList(); renderCaps();
+  $('#modelBtn').onclick = openModelSheet;
+  $('#providerSeg').onclick = (e) => { const b = e.target.closest('button[data-p]'); if (b) { sheetProvider = b.dataset.p; $('#modelSearch').value = ''; renderModelList(); } };
+  $('#modelSearch').oninput = () => renderModelList();
+  $('#modelSearch').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#modelListBox .ml-item')?.click(); } };
+  $('#refreshModels').onclick = async () => { await renderModelList(true); toast('模型清單已更新'); };
+  $('#modelListBox').onclick = (e) => {
+    if (e.target.closest('[data-open-settings]')) { $('#modelSheet').close(); openSettings(); return; }
+    const it = e.target.closest('.ml-item'); if (it) chooseModel(sheetProvider, it.dataset.id);
   };
-  $('#model').onchange = $('#model').oninput = () => { settings.models[settings.provider] = $('#model').value.trim(); saveSettings(); renderCaps(); };
-  $('#refreshModels').onclick = async () => { await loadModelList(true); renderCaps(); toast('模型清單已更新'); };
-  $('#webSearch').onchange = () => { settings.webSearch = $('#webSearch').checked; saveSettings(); };
+
+  $('#webSearch').onclick = () => { settings.webSearch = $('#webSearch').getAttribute('aria-pressed') !== 'true'; saveSettings(); renderHeader(); };
   $('#imageMode').onclick = async () => {
     const p = settings.provider;
-    if (caps(p, currentModel()).imageOut) { // 已在生圖模型 → 切回預設聊天模型
+    if (caps(p, currentModel()).imageOut) {
       settings.models[p] = store.get('lastChat_' + p, PROVIDERS[p].defaultModel);
     } else {
       store.set('lastChat_' + p, currentModel());
-      const ids = store.get('models_' + p, []);
+      const ids = await getModelIds(p);
       const cands = ids.filter((id) => caps(p, id).imageOut && !caps(p, id).imagen);
       settings.models[p] = cands.find((id) => id === PROVIDERS[p].imageModel) || cands.find((id) => /flash/.test(id)) || cands[0] || PROVIDERS[p].imageModel;
     }
-    saveSettings(); $('#model').value = currentModel(); renderCaps();
+    saveSettings(); renderHeader();
+    toast(caps(p, currentModel()).imageOut ? `已切換到 ${prettyName(p, currentModel())}，描述你想要的畫面` : `已切回 ${prettyName(p, currentModel())}`);
   };
 
   $('#send').onclick = send;
   $('#stop').onclick = () => controller && controller.abort();
   const input = $('#input');
-  input.addEventListener('input', autoGrow);
+  input.addEventListener('input', () => { autoGrow(); updateSendState(); });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
+    // 手機上 Enter 換行、用送出鈕送；桌機 Enter 送出。中文輸入法組字中不送出。
+    const touch = matchMedia('(pointer: coarse)').matches;
+    if (e.key === 'Enter' && !e.shiftKey && !touch && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
   });
   input.addEventListener('paste', (e) => {
     const files = [...(e.clipboardData?.files || [])];
     if (files.length) { e.preventDefault(); addFiles(files); }
   });
   $('#fileInput').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
-  $('#attachments').onclick = (e) => { const i = e.target.dataset.rm; if (i != null) { pending.splice(+i, 1); renderPending(); } };
+  $('#attachments').onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { pending.splice(+b.dataset.rm, 1); renderPending(); } };
 
   let dragDepth = 0;
   addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
@@ -626,21 +763,53 @@ function bind() {
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); if (e.dataTransfer?.files.length) addFiles([...e.dataTransfer.files]); });
 
-  $('#newChat').onclick = () => { newConversation(); $('#sidebar').classList.remove('open'); input.focus(); };
-  $('#convList').onclick = (e) => {
-    const del = e.target.dataset.del;
-    if (del) { if (confirm('刪除這個對話？')) deleteConversation(del); return; }
-    const li = e.target.closest('li'); if (li) selectConversation(li.dataset.id);
+  $('#messages').onclick = async (e) => {
+    if (e.target.closest('[data-open-settings]')) return openSettings();
+    const st = e.target.closest('[data-starter]');
+    if (st) {
+      const s = STARTERS[+st.dataset.starter];
+      if (s.web) { settings.webSearch = true; saveSettings(); }
+      if (s.image && !caps(settings.provider, currentModel()).imageOut && PROVIDERS[settings.provider].imageModel) await $('#imageMode').onclick();
+      renderHeader();
+      input.value = s.text; autoGrow(); updateSendState(); input.focus();
+      if (s.file) $('#fileInput').click();
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      const id = act.closest('.msg').dataset.id, m = current.messages.find((x) => x.id === id);
+      if (act.dataset.act === 'copy') { await navigator.clipboard.writeText(m.text); toast('已複製'); }
+      if (act.dataset.act === 'retry') regenerate();
+    }
   };
-  $('#toggleSidebar').onclick = () => $('#sidebar').classList.toggle('open');
 
-  $('#openSettings').onclick = openSettings;
+  const fresh = () => { newConversation(); closeSidebar(); input.focus(); };
+  $('#newChat').onclick = fresh; $('#newChatTop').onclick = fresh;
+  const convAct = (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { if (confirm('刪除這個對話？')) deleteConversation(del.dataset.del); return; }
+    const c = e.target.closest('.conv'); if (c) selectConversation(c.dataset.id);
+  };
+  $('#convList').onclick = convAct;
+  $('#convList').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); convAct(e); } };
+  $('#toggleSidebar').onclick = openSidebar;
+  $('#scrim').onclick = closeSidebar;
+
+  // 對話框：點背景或關閉鈕關閉
+  for (const d of document.querySelectorAll('dialog.sheet')) {
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+  }
+
+  $('#openSettings').onclick = () => { closeSidebar(); openSettings(); };
   $('#saveSettings').onclick = async () => {
     const map = {};
     for (const p of Object.keys(PROVIDERS)) if (!proxyOn[p]) map[p] = $('#key_' + p).value.trim();
     Keys.setAll(map, $('#rememberKeys').checked);
     settings.systemPrompt = $('#systemPrompt').value; settings.temperature = $('#temperature').value; saveSettings();
-    $('#settings').close(); renderCaps(); await loadModelList(true); renderCaps(); toast('已儲存');
+    $('#settings').close();
+    for (const p of Object.keys(PROVIDERS)) if (hasAccess(p)) await fetchModels(p);
+    renderHeader(); if (!current?.messages.length) renderMessages();
+    toast('已儲存');
   };
   $('#clearAll').onclick = async () => {
     if (!confirm('確定清除所有對話、設定與 API key？此動作無法復原。')) return;
@@ -654,7 +823,7 @@ function bind() {
   bind();
   await detectProxy();
   try { convs = (await DB.all()) || []; } catch { convs = []; }
-  renderConvList(); renderMessages(); renderCaps();
-  await loadModelList(); renderCaps();
-  if (!Object.keys(PROVIDERS).some(hasAccess)) openSettings();
+  renderConvList(); renderHeader(); renderMessages(); updateSendState();
+  getModelIds(settings.provider).then(renderHeader);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

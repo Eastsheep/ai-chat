@@ -8,6 +8,16 @@
 - 📎 讀檔：圖片、PDF、純文字/程式碼/CSV、Word（.docx）、Excel（.xlsx）；可貼上或拖曳
 - 對話存在瀏覽器（IndexedDB），不需要任何後端資料庫
 - 不需要 npm install、沒有建置步驟
+- 可以加到手機主畫面，像 app 一樣全螢幕開啟（PWA）
+
+<p><img src="docs/screenshots/m-welcome-light.png" width="240" alt="手機首頁"> <img src="docs/screenshots/m-chat-dark.png" width="240" alt="手機對話（深色）"> <img src="docs/screenshots/m-models.png" width="240" alt="模型選單"></p>
+
+## 加到手機主畫面
+
+- **iPhone（Safari）**：開啟網址 → 分享 → 加入主畫面
+- **Android（Chrome）**：開啟網址 → 右上選單 → 安裝應用程式／加到主畫面
+
+從主畫面開啟時，請在「設定」打開 **記住 key**，否則每次開啟都要重新輸入。
 
 ## 兩種使用方式
 
@@ -60,5 +70,6 @@ node server.js
 | 檔案 | 用途 |
 |---|---|
 | `index.html` / `style.css` / `app.js` | 前端 |
+| `manifest.webmanifest` / `sw.js` / `icons/` | PWA 設定、離線殼層（不快取任何 API 請求）、app icon |
 | `server.js` | 本機模式的靜態伺服器 + API proxy |
 | `vendor/` | marked、DOMPurify、pdf.js、mammoth、SheetJS（授權見 `vendor/licenses/`） |

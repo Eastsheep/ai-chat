@@ -2,85 +2,147 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <!-- CSP：只允許連到三家 API 與本機 proxy，降低 key 或對話內容被送到其他地方的風險 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://openrouter.ai https://api.deepseek.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://openrouter.ai https://api.deepseek.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>AI Chat</title>
+<meta name="description" content="Gemini、OpenRouter、DeepSeek 多模型聊天，API key 留在你自己的裝置">
+<meta name="theme-color" content="#F4F5F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14151B" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AI Chat">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="m4 18 5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 4a3 3 0 0 0-5.6 1.5A3 3 0 0 0 4 9a3 3 0 0 0 .8 5A3 3 0 0 0 8 19a3 3 0 0 0 4 1V4zM12 4a3 3 0 0 1 5.6 1.5A3 3 0 0 1 20 9a3 3 0 0 1-.8 5A3 3 0 0 1 16 19a3 3 0 0 1-4 1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7z" fill="currentColor"/></symbol>
+</svg>
+
 <div id="app">
-  <aside id="sidebar">
+  <aside id="sidebar" aria-label="對話列表">
     <div class="side-head">
-      <button id="newChat" class="btn primary wide">＋ 新對話</button>
+      <div class="brand"><img src="icons/favicon.svg" alt="" width="28" height="28"><span>AI Chat</span></div>
+      <button id="newChat" class="icon-btn" title="新對話" aria-label="新對話"><svg><use href="#i-compose"/></svg></button>
     </div>
-    <ul id="convList"></ul>
+    <nav id="convList"></nav>
     <div class="side-foot">
-      <div id="modeBadge" class="badge">偵測中…</div>
-      <button id="openSettings" class="btn wide">⚙︎ 設定與 API key</button>
+      <button id="openSettings" class="side-settings"><svg><use href="#i-gear"/></svg><span>設定</span><span id="modeBadge" class="mode"></span></button>
     </div>
   </aside>
+  <div id="scrim" hidden></div>
 
   <main id="main">
     <header id="topbar">
-      <button id="toggleSidebar" class="btn icon" title="對話列表">☰</button>
-      <select id="provider" title="供應商">
-        <option value="gemini">Google Gemini</option>
-        <option value="openrouter">OpenRouter</option>
-        <option value="deepseek">DeepSeek</option>
-      </select>
-      <input id="model" list="modelList" placeholder="模型 ID" spellcheck="false" autocomplete="off">
-      <datalist id="modelList"></datalist>
-      <button id="refreshModels" class="btn icon" title="重新抓取模型清單">↻</button>
-      <label class="toggle" title="連網搜尋"><input type="checkbox" id="webSearch"><span>🌐 連網</span></label>
-      <button id="imageMode" class="btn" title="切換到這家的生圖模型">🎨 生圖</button>
+      <button id="toggleSidebar" class="icon-btn" aria-label="對話列表"><svg><use href="#i-menu"/></svg></button>
+      <button id="modelBtn" class="model-btn" aria-haspopup="dialog">
+        <span class="mb-text"><span id="modelName">—</span><span id="providerName" class="mb-sub"></span></span>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </button>
+      <button id="newChatTop" class="icon-btn" aria-label="新對話"><svg><use href="#i-compose"/></svg></button>
     </header>
 
-    <div id="capsBar"></div>
     <section id="messages" aria-live="polite"></section>
 
     <footer id="composer">
-      <div id="attachments"></div>
-      <div class="row">
-        <label class="btn icon" title="上傳檔案（文字、圖片、PDF、Word、Excel）">📎
-          <input type="file" id="fileInput" multiple hidden
-            accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.sql,.yaml,.yml,.log,.docx,.xlsx,.xls">
-        </label>
-        <textarea id="input" rows="1" placeholder="輸入訊息（Enter 送出、Shift+Enter 換行；可貼上或拖曳檔案）"></textarea>
-        <button id="send" class="btn primary">送出</button>
-        <button id="stop" class="btn danger" hidden>停止</button>
+      <div id="notice" hidden></div>
+      <div class="capsule" id="capsule">
+        <div id="attachments"></div>
+        <textarea id="input" rows="1" placeholder="傳訊息給 AI" enterkeyhint="send"></textarea>
+        <div class="tools">
+          <label class="tool" title="上傳檔案" aria-label="上傳檔案">
+            <svg><use href="#i-plus"/></svg>
+            <input type="file" id="fileInput" multiple hidden
+              accept="image/*,.pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.htm,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.sql,.yaml,.yml,.log,.docx,.xlsx,.xls">
+          </label>
+          <button id="webSearch" class="pill" aria-pressed="false" title="連網搜尋"><svg><use href="#i-globe"/></svg><span>搜尋</span></button>
+          <button id="imageMode" class="pill" aria-pressed="false" title="切換到生圖模型"><svg><use href="#i-image"/></svg><span>生圖</span></button>
+          <span class="grow"></span>
+          <button id="send" class="send" aria-label="送出" disabled><svg><use href="#i-up"/></svg></button>
+          <button id="stop" class="send stop" aria-label="停止" hidden><svg><use href="#i-stop"/></svg></button>
+        </div>
       </div>
     </footer>
   </main>
 </div>
 
-<dialog id="settings">
-  <form method="dialog" id="settingsForm">
-    <h2>設定</h2>
-    <p id="proxyInfo" class="note"></p>
-
-    <fieldset id="keysBox">
-      <legend>API key（只存在這台電腦的瀏覽器）</legend>
-      <label>Google Gemini<input type="password" id="key_gemini" autocomplete="off" placeholder="AIza…"></label>
-      <label>OpenRouter<input type="password" id="key_openrouter" autocomplete="off" placeholder="sk-or-…"></label>
-      <label>DeepSeek<input type="password" id="key_deepseek" autocomplete="off" placeholder="sk-…"></label>
-      <label class="inline"><input type="checkbox" id="rememberKeys"> 關閉分頁後仍記住 key（存 localStorage）</label>
-      <p class="note warn">未勾選時 key 只存在這個分頁，關掉就清除。放在 GitHub Pages 時，同一個 <code>帳號.github.io</code> 底下的其他頁面也讀得到 localStorage，所以除非你確定其他頁面安全，否則建議不要勾，或改用本機模式（<code>node server.js</code>）。</p>
-    </fieldset>
-
-    <fieldset>
-      <legend>對話</legend>
-      <label>System prompt<textarea id="systemPrompt" rows="3"></textarea></label>
-      <label>Temperature（留空用模型預設）<input type="number" id="temperature" min="0" max="2" step="0.1"></label>
-    </fieldset>
-
-    <div class="row end">
-      <button type="button" id="clearAll" class="btn danger">清除所有對話與 key</button>
-      <button type="button" id="saveSettings" class="btn primary">儲存</button>
+<!-- 模型選擇 -->
+<dialog id="modelSheet" class="sheet" aria-label="選擇模型">
+  <div class="sheet-grab"></div>
+  <div class="sheet-head">
+    <div class="seg" id="providerSeg" role="tablist">
+      <button role="tab" data-p="gemini">Gemini</button>
+      <button role="tab" data-p="openrouter">OpenRouter</button>
+      <button role="tab" data-p="deepseek">DeepSeek</button>
     </div>
-  </form>
+    <button class="icon-btn" data-close aria-label="關閉"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="search">
+    <svg><use href="#i-search"/></svg>
+    <input id="modelSearch" type="search" placeholder="搜尋模型，或輸入完整的模型 ID" autocomplete="off" spellcheck="false">
+    <button id="refreshModels" class="text-btn" title="重新抓取模型清單">更新清單</button>
+  </div>
+  <div id="modelListBox" class="model-list"></div>
 </dialog>
+
+<!-- 設定 -->
+<dialog id="settings" class="sheet" aria-label="設定">
+  <div class="sheet-grab"></div>
+  <div class="sheet-head">
+    <h2>設定</h2>
+    <button class="icon-btn" data-close aria-label="關閉"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body">
+    <p id="proxyInfo" class="hint"></p>
+    <section class="group" id="keysBox">
+      <h3>API key</h3>
+      <label class="field"><span>Google Gemini</span><input type="password" id="key_gemini" autocomplete="off" placeholder="AIza…"></label>
+      <label class="field"><span>OpenRouter</span><input type="password" id="key_openrouter" autocomplete="off" placeholder="sk-or-…"></label>
+      <label class="field"><span>DeepSeek</span><input type="password" id="key_deepseek" autocomplete="off" placeholder="sk-…"></label>
+      <label class="switch-row">
+        <span><b>記住 key</b><small>從手機桌面開啟時請打開，否則每次都要重新輸入</small></span>
+        <input type="checkbox" id="rememberKeys" class="switch">
+      </label>
+      <p class="hint warn">key 只存在這台裝置。放在 GitHub Pages 時，同一個 github.io 帳號底下的其他頁面也讀得到；建議到各家後台設定用量上限。</p>
+    </section>
+    <section class="group">
+      <h3>回覆風格</h3>
+      <label class="field"><span>System prompt</span><textarea id="systemPrompt" rows="3"></textarea></label>
+      <label class="field"><span>Temperature（留空用模型預設）</span><input type="number" id="temperature" min="0" max="2" step="0.1" inputmode="decimal"></label>
+    </section>
+    <section class="group danger-zone">
+      <button type="button" id="clearAll" class="text-btn danger">清除所有對話、設定與 key</button>
+    </section>
+  </div>
+  <div class="sheet-foot"><button type="button" id="saveSettings" class="primary-btn">儲存</button></div>
+</dialog>
+
+<div id="toast" role="status" hidden></div>
 
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/purify.min.js"></script>
