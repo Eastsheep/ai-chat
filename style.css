@@ -285,3 +285,17 @@ dialog.sheet::backdrop { background: rgba(14, 15, 30, .38); backdrop-filter: blu
   #toggleSidebar, #newChatTop { visibility: hidden; }
   #modelSheet { height: min(640px, calc(100dvh - 64px)); }
 }
+
+/* 簡報卡片 */
+.deck { margin: 12px 0 4px; border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 16px; max-width: 560px; }
+.deck-loading { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14.5px; }
+.deck-loading svg { color: var(--accent); animation: pulse 1.2s infinite; }
+.deck-head { display: flex; gap: 12px; align-items: center; }
+.deck-head b { display: block; font-size: 16px; line-height: 1.35; }
+.deck-head small { color: var(--muted); font-size: 12.5px; }
+.deck-ic { width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.deck-cover { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; margin-top: 14px; display: block; }
+.deck-list { margin: 14px 0 0; padding: 12px 12px 12px 34px; background: var(--sunk); border-radius: 12px; font-size: 14px; color: var(--ink-2); max-height: 240px; overflow-y: auto; }
+.deck-list li { margin: 3px 0; }
+.deck-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.text-btn:disabled { opacity: .5; cursor: default; }
