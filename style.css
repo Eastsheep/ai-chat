@@ -294,6 +294,21 @@ dialog.sheet::backdrop { background: rgba(14, 15, 30, .38); backdrop-filter: blu
   .sheet-grab { display: block; width: 38px; height: 5px; border-radius: 999px; background: var(--line); margin: 8px auto 0; }
   @keyframes rise { from { transform: translateY(100%); } }
 }
+/* 觸控裝置：側欄按鈕與字放大，點擊範圍 ≥ 44px */
+@media (pointer: coarse) {
+  .brand { font-size: 19px; }
+  .side-head .icon-btn { width: 44px; height: 44px; }
+  .side-head .icon-btn svg { width: 24px; height: 24px; }
+  .conv-group { font-size: 14px; padding: 16px 12px 6px; }
+  .conv { min-height: 52px; padding: 4px 4px 4px 14px; font-size: 17px; gap: 2px; border-radius: 12px; }
+  .conv .ren, .conv .del { width: 44px; height: 44px; padding: 0; border-radius: 10px; }
+  .conv .ren svg, .conv .del svg { width: 20px; height: 20px; }
+  .ren-input { font-size: 17px; }
+  .side-empty { font-size: 15.5px; }
+  .side-settings { min-height: 52px; font-size: 17px; gap: 12px; padding: 10px 14px; }
+  .side-settings svg { width: 24px; height: 24px; }
+  .side-settings .mode { font-size: 14px; }
+}
 @media (min-width: 821px) {
   #toggleSidebar, #newChatTop { visibility: hidden; }
   #modelSheet { height: min(640px, calc(100dvh - 64px)); }
