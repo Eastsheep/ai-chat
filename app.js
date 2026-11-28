@@ -630,7 +630,8 @@ function paintAssistant(el, m, streaming) {
   m.images.forEach((im, i) => {
     const src = `data:${im.mime};base64,${im.data}`;
     const ext = (im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
-    h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><a href="${src}" download="ai-chat-${m.id}-${i + 1}.${ext}">下載</a></div>`;
+    h += `<div class="gen-img"><img src="${src}" alt="生成的圖片 ${i + 1}"><button class="gen-save" data-act="save" data-i="${i}">${canShareFiles() ? '儲存／分享' : '下載'}</button></div>`;
+    if (i === m.images.length - 1 && isIOS()) h += '<p class="gen-hint">也可以長按圖片，選「加入照片」。</p>';
   });
   if (m.queries?.length) h += `<div class="queries"><svg><use href="#i-search"/></svg>搜尋了「${esc(m.queries.join('」「'))}」</div>`;
   if (m.sources?.length) {
@@ -647,6 +648,27 @@ function paintAssistant(el, m, streaming) {
   }
   b.innerHTML = h;
   if (!streaming) addCopyButtons(b);
+}
+
+// ───────────────────────── 儲存圖片 ─────────────────────────
+// iOS 主畫面模式不支援 <a download>，改用系統分享面板（可選「儲存影像」）；其他平台用 blob 下載
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function canShareFiles() {
+  try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'x.png', { type: 'image/png' })] }); } catch { return false; }
+}
+async function saveImage(im, base) {
+  const ext = (im.mime.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  const blob = new Blob([b64ToBytes(im.data)], { type: im.mime });
+  const file = new File([blob], `${base}.${ext}`, { type: im.mime });
+  if (canShareFiles() && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (isIOS()) toast('如果沒有開始下載，請長按圖片選「加入照片」');
 }
 
 function addCopyButtons(root) {
@@ -796,6 +818,7 @@ function bind() {
     toast(caps(p, currentModel()).imageOut ? `已切換到 ${prettyName(p, currentModel())}，描述你想要的畫面` : `已切回 ${prettyName(p, currentModel())}`);
   };
 
+  $('#messages').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#messages').scrollTop > 4), { passive: true });
   $('#send').onclick = send;
   $('#stop').onclick = () => controller && controller.abort();
   const input = $('#input');
@@ -833,6 +856,7 @@ function bind() {
     const act = e.target.closest('[data-act]');
     if (act) {
       const id = act.closest('.msg').dataset.id, m = current.messages.find((x) => x.id === id);
+      if (act.dataset.act === 'save') { await saveImage(m.images[+act.dataset.i], `ai-chat-${m.id}-${+act.dataset.i + 1}`); return; }
       if (act.dataset.act === 'copy') { await navigator.clipboard.writeText(m.text); toast('已複製'); }
       if (act.dataset.act === 'retry') regenerate();
       if (act.dataset.act === 'switch') { settings.provider = m.provider; settings.models[m.provider] = act.dataset.model; saveSettings(); pushRecent(m.provider, act.dataset.model); renderHeader(); regenerate(); }
