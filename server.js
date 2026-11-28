@@ -37,7 +37,7 @@ const UPSTREAM = {
 };
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
-const STATIC_OK = /^\/(index\.html|app\.js|style\.css|slides\.js|sw\.js|manifest\.webmanifest|vendor\/[\w.-]+\.js|icons\/[\w.-]+\.(png|svg))$/;
+const STATIC_OK = /^\/(index\.html|app\.js|style\.css|slides\.js|files\.js|sw\.js|manifest\.webmanifest|vendor\/[\w.-]+\.js|icons\/[\w.-]+\.(png|svg))$/;
 
 function send(res, code, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
