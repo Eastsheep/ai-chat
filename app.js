@@ -247,12 +247,15 @@ async function fetchModels(p) {
         .filter((x) => !/embedding|aqa|tts|native-audio|live|robotics|computer-use|transcribe|translate|lyria|deep-research|antigravity|omni|veo|gemma/.test(x))
         .sort(byVersionDesc);
     } else if (p === 'openrouter') {
-      const r = await fetch(apiBase(p) + '/v1/models', { headers: apiHeaders(p) });
+      // 預設只回傳「會輸出文字」的模型；Seedream、FLUX、GPT Image 等純生圖模型要加 output_modalities=all 才會出現
+      const r = await fetch(apiBase(p) + '/v1/models?output_modalities=all', { headers: apiHeaders(p) });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
       const meta = {};
       for (const x of j.data || []) {
         const a = x.architecture || {};
+        const outM = a.output_modalities || ['text'];
+        if (!outM.includes('text') && !outM.includes('image')) continue; // 影片／語音模型這裡顯示不了
         meta[x.id] = { in: a.input_modalities || ['text'], out: a.output_modalities || ['text'], name: x.name };
       }
       modelMeta.openrouter = meta; store.set('modelMeta', modelMeta);
@@ -458,7 +461,8 @@ async function callOpenAICompat(p, model, msgs, c, out, signal) {
   if (settings.temperature !== '' && model !== 'deepseek-reasoner') body.temperature = Number(settings.temperature);
   if (p === 'openrouter') {
     if (settings.webSearch && c.search) body.plugins = [{ id: 'web' }];
-    if (c.imageOut) body.modalities = ['image', 'text'];
+    // 純生圖模型（Seedream、FLUX…）只能要 image，要 text 會被拒絕
+    if (c.imageOut) body.modalities = (modelMeta.openrouter[model]?.out || ['image', 'text']).includes('text') ? ['image', 'text'] : ['image'];
     if (msgs.some((m) => (m.attachments || []).some((a) => a.kind === 'pdf'))) {
       body.plugins = [...(body.plugins || []), { id: 'file-parser', pdf: { engine: 'pdf-text' } }];
     }
@@ -474,6 +478,7 @@ async function callOpenAICompat(p, model, msgs, c, out, signal) {
     for (const im of d.images || []) {
       const u = im.image_url?.url || im.url;
       if (u && u.startsWith('data:')) out.images.push({ mime: u.slice(5, u.indexOf(';')), data: b64FromDataURL(u) });
+      else if (u && /^https:\/\//.test(u)) out.text += `\n\n[開啟產生的圖片](${u})`;
     }
     for (const an of d.annotations || []) if (an.type === 'url_citation') out.addSource(an.url_citation?.url, an.url_citation?.title);
     if (ev.usage) out.usage = ev.usage;
