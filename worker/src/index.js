@@ -15,6 +15,11 @@
  *   POST   /jobs                      { provider, path, body } → { id }，在背景開始串流
  *   GET    /jobs/{id}?from=N          取回第 N 個字元之後的新內容（最多等 20 秒，長輪詢）
  *   DELETE /jobs/{id}                 停止
+ *
+ * 地區：Worker 預設在離使用者最近的 Cloudflare 機房執行。台灣的行動網路常被導到香港機房，
+ * Gemini API 不支援香港，會回「User location is not supported for the API use」。
+ * 所以所有對上游的呼叫都改由 Durable Object 發出，並用 locationHint 把它放在美國（預設 wnam）。
+ * 想換地區可在 wrangler.toml 的 [vars] 設 UPSTREAM_LOCATION（wnam / enam / weur / eeur / apac / oc）。
  */
 
 const UPSTREAM = {
@@ -26,6 +31,8 @@ const PATH_OK = /^\/[\w\-./:]+$/; // 只接受單純的路徑（含 ?alt=sse 由
 const MAX_BODY = 30 * 1024 * 1024;
 const KEEP_RESULT_MS = 60 * 60 * 1000; // 完成後保留 1 小時
 const CHUNK = 512 * 1024;
+const HINTS = new Set(['wnam', 'enam', 'sam', 'weur', 'eeur', 'apac', 'oc', 'afr', 'me']);
+const hint = (env) => (HINTS.has(env.UPSTREAM_LOCATION) ? env.UPSTREAM_LOCATION : 'wnam');
 
 function cors(req, env) {
   const origin = req.headers.get('Origin') || '';
@@ -75,7 +82,13 @@ export default {
       let m = url.pathname.match(/^\/proxy\/(gemini|openrouter|deepseek)(\/.*)$/);
       if (m) {
         const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
-        const r = await fetch(upstreamRequest(env, m[1], m[2], url.search, req.method, body));
+        // 經由固定在 hint 地區的 Durable Object 發出，避免從香港等 Gemini 不支援的地區呼叫
+        const egress = env.JOBS.get(env.JOBS.idFromName('egress-' + hint(env)), { locationHint: hint(env) });
+        const r = await egress.fetch('https://job/egress', {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: { 'X-Provider': m[1], 'X-Path': m[2], 'X-Search': url.search, 'X-Method': req.method },
+          body,
+        });
         return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'no-store', ...ch } });
       }
 
@@ -85,7 +98,7 @@ export default {
         const job = await req.json();
         if (!UPSTREAM[job.provider] || typeof job.path !== 'string') return json({ error: { message: '缺少 provider 或 path' } }, 400, ch);
         const id = env.JOBS.newUniqueId();
-        const r = await env.JOBS.get(id).fetch('https://job/start', { method: 'POST', body: JSON.stringify(job) });
+        const r = await env.JOBS.get(id, { locationHint: hint(env) }).fetch('https://job/start', { method: 'POST', body: JSON.stringify(job) });
         if (!r.ok) return new Response(r.body, { status: r.status, headers: { 'Content-Type': 'application/json', ...ch } });
         return json({ id: id.toString() }, 200, ch);
       }
@@ -175,6 +188,13 @@ export class Job {
 
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/egress') {
+      // 短請求的轉送：在這個 Durable Object 所在地區呼叫上游，回應直接串回去
+      const h = req.headers;
+      const method = h.get('X-Method') || 'GET';
+      const body = method === 'GET' || method === 'HEAD' ? undefined : await req.arrayBuffer();
+      return fetch(upstreamRequest(this.env, h.get('X-Provider'), h.get('X-Path'), h.get('X-Search') || '', method, body));
+    }
     if (url.pathname === '/start') {
       const job = await req.json();
       this.text = ''; this.meta = { status: 'running', chunks: 1, started: Date.now() };

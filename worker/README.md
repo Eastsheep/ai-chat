@@ -94,6 +94,7 @@ npx wrangler secret put DEEPSEEK_API_KEY
 | 「Worker 還沒有設定任何 API key」 | 回到步驟 6 加入 key，記得儲存 |
 | 「連不到中繼伺服器」 | 確認網址是 `https://` 開頭、結尾沒有 `/`；剛部署完可能要等一兩分鐘 |
 | 用自己的網域（不是 `workers.dev`） | 前端 `index.html` 的 CSP `connect-src` 要加上該網域 |
+| Gemini 回「User location is not supported for the API use」 | Worker 被導到香港等 Gemini 不支援的機房。新版已把所有上游呼叫固定在美國（`UPSTREAM_LOCATION = "wnam"`），重新部署即可；若仍出現，可改成 `enam` 再部署 |
 | 想暫停中繼 | 設定裡清空中繼網址並儲存，就會回到原本的直接連線 |
 
 ## 技術細節
@@ -101,5 +102,6 @@ npx wrangler secret put DEEPSEEK_API_KEY
 - `POST /jobs`：建立一個 Durable Object 當作這則回覆的工作，在背景向 AI 發出串流請求。
 - `GET /jobs/{id}?from=N`：取回第 N 個字元之後的新內容，沒有新內容時最多等 20 秒（長輪詢）。
 - `DELETE /jobs/{id}`：按「停止」時中止上游請求。
-- `ANY /proxy/{provider}/...`：模型清單等短請求直接轉送。
+- `ANY /proxy/{provider}/...`：模型清單等短請求，經由固定地區的 Durable Object 轉送。
+- 地區：所有對 AI 的呼叫都由 Durable Object 發出，並以 `locationHint`（`wnam`，美國西部）指定位置，避免台灣流量走香港機房被 Gemini 拒絕。
 - `compatibility_date` 設在 2026-11-01，Durable Object 在沒有手機連著時仍會把上游串流跑完（單次最長 15 分鐘）。
