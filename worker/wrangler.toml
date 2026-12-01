@@ -8,6 +8,8 @@ compatibility_date = "2026-11-01"
 [vars]
 # 允許呼叫這個 Worker 的網頁來源（逗號分隔）
 ALLOWED_ORIGINS = "https://eastsheep.github.io,http://localhost:8787,http://127.0.0.1:8787"
+# 呼叫 AI API 的地區（Durable Object locationHint）。台灣常被導到香港機房，而 Gemini 不支援香港，所以固定在美國西部
+UPSTREAM_LOCATION = "wnam"
 
 [[durable_objects.bindings]]
 name = "JOBS"
