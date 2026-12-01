@@ -1,6 +1,6 @@
 /* 離線殼層：只快取這個 app 自己的檔案，絕不快取 API 請求。
  * 策略：network-first，連不上網路時才用快取，所以更新會立即生效。 */
-const CACHE = 'ai-chat-v14';
+const CACHE = 'ai-chat-v15';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'slides.js', 'files.js', 'manifest.webmanifest', 'vendor/marked.min.js', 'vendor/purify.min.js', 'icons/favicon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
