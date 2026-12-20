@@ -203,6 +203,14 @@ if ((settings.schema || 1) < 2) {
   try { localStorage.removeItem('models_gemini'); } catch {}
   settings.schema = 2; store.set('settings', settings);
 }
+// 一次性搬移：舊的 OpenRouter 模型清單沒有記錄 endpoints，也沒有 12 月以後的新模型（例如 Muse Image 2）
+if ((settings.schema || 1) < 3) {
+  try { localStorage.removeItem('models_openrouter'); } catch {}
+  const u = store.get('unavailableModels', {});
+  for (const k of Object.keys(u)) if (k.startsWith('openrouter:')) delete u[k]; // 之前打錯 API 被誤判成停用的
+  store.set('unavailableModels', u);
+  settings.schema = 3; store.set('settings', settings);
+}
 
 // 這家目前該用的預設模型：清單裡第一個符合偏好、且沒被擋的
 function bestDefault(p) {
@@ -257,6 +265,7 @@ async function fetchModels(p) {
         const outM = a.output_modalities || ['text'];
         if (!outM.includes('text') && !outM.includes('image')) continue; // 影片／語音模型這裡顯示不了
         meta[x.id] = { in: a.input_modalities || ['text'], out: a.output_modalities || ['text'], name: x.name };
+        if (Array.isArray(x.endpoints)) meta[x.id].ep = x.endpoints; // 例如 Muse Image 2 只有 /api/v1/images
       }
       modelMeta.openrouter = meta; store.set('modelMeta', modelMeta);
       ids = Object.keys(meta).sort();
@@ -455,7 +464,45 @@ function mergeTextParts(parts) {
   return res;
 }
 
+// OpenRouter 上只開放 /api/v1/images 的模型（Meta Muse Image 2 等），用 chat/completions 會失敗
+function imagesApiOnly(p, model) {
+  if (p !== 'openrouter') return false;
+  const meta = modelMeta.openrouter[model];
+  if (!meta) return /^meta\/muse-image/.test(model); // 清單還沒更新時的保險
+  const ep = meta.ep;
+  return !!(ep && ep.length && !ep.some((e) => /chat\/completions/.test(e)) && ep.some((e) => /\/images\b/.test(e)));
+}
+
+const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '9:21', '5:4', '4:5'];
+async function callOpenRouterImages(model, msgs, c, out, signal) {
+  const lastUser = [...msgs].reverse().find((m) => m.role === 'user') || {};
+  let prompt = (lastUser.text || '').trim();
+  if (!prompt) throw new Error('請輸入想產生的圖片描述');
+  // 參考圖：這次附的圖；沒附就拿上一張產生的圖，方便「再改一下」
+  let refs = (lastUser.attachments || []).filter((a) => a.kind === 'image').map((a) => `data:${a.mime};base64,${a.data}`);
+  if (!refs.length) {
+    const prev = [...msgs].reverse().find((m) => m.role === 'assistant' && (m.images || []).length);
+    if (prev && msgs.indexOf(prev) < msgs.indexOf(lastUser)) refs = prev.images.slice(-1).map((im) => `data:${im.mime};base64,${im.data}`);
+  }
+  const body = { model, prompt, n: 1, response_format: 'b64_json' };
+  if (refs.length && c.vision) body.input_references = refs.slice(0, 10);
+  const ar = ASPECTS.find((x) => prompt.includes(x)); if (ar) body.aspect_ratio = ar;
+  const r = await ensureOk(await streamFetch('openrouter', '/v1/images', JSON.stringify(body), signal));
+  const t = await r.text();
+  let j; try { j = JSON.parse(t); } catch { throw new Error('生圖回應格式看不懂：' + t.slice(0, 300)); }
+  if (j.error) throw new Error(j.error.message || JSON.stringify(j.error));
+  for (const d of j.data || []) {
+    const mt = d.media_type || 'png';
+    if (d.b64_json) out.images.push({ mime: mt.includes('/') ? mt : 'image/' + mt.replace(/^jpg$/, 'jpeg'), data: d.b64_json });
+    else if (d.url && /^https:\/\//.test(d.url)) out.text += `\n\n[開啟產生的圖片](${d.url})`;
+  }
+  if (!out.images.length && !out.text) out.text = '沒有產生圖片（可能被安全過濾擋下）。';
+  if (j.usage) out.usage = j.usage;
+  out.update();
+}
+
 async function callOpenAICompat(p, model, msgs, c, out, signal) {
+  if (imagesApiOnly(p, model)) return callOpenRouterImages(model, msgs, c, out, signal);
   const path = p === 'openrouter' ? '/v1/chat/completions' : '/chat/completions';
   const body = { model, messages: await toOpenAIMessages(msgs, p, c), stream: true };
   if (settings.temperature !== '' && model !== 'deepseek-reasoner') body.temperature = Number(settings.temperature);
