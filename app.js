@@ -485,7 +485,7 @@ async function callOpenRouterImages(model, msgs, c, out, signal) {
     if (prev && msgs.indexOf(prev) < msgs.indexOf(lastUser)) refs = prev.images.slice(-1).map((im) => `data:${im.mime};base64,${im.data}`);
   }
   const body = { model, prompt, n: 1, response_format: 'b64_json' };
-  if (refs.length && c.vision) body.input_references = refs.slice(0, 10);
+  if (refs.length && c.vision) body.input_references = refs.slice(0, 10).map((url) => ({ type: 'image_url', image_url: { url } }));
   const ar = ASPECTS.find((x) => prompt.includes(x)); if (ar) body.aspect_ratio = ar;
   const r = await ensureOk(await streamFetch('openrouter', '/v1/images', JSON.stringify(body), signal));
   const t = await r.text();
